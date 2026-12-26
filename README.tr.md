@@ -13,7 +13,7 @@ English: [README.md](README.md).
 
 ## Durum
 
-Yeni başladı. Klasörleri yerinde açılan bir ağaç gösteriyor: masaüstünde ev klasörünü ve sürücüleri, Android'de depolama birimlerini (bir kartla istenen "Tüm dosyalar" izniyle), her birinin boş alanıyla.
+Yeni başladı. Klasörleri yerinde açılan bir ağaç gösteriyor: masaüstünde ev klasörünü ve sürücüleri, Android'de depolama birimlerini (bir kartla istenen "Tüm dosyalar" izniyle), her birinin boş alanıyla. İki paneli var, her biri kendi ağacıyla: geniş pencerede yan yana, telefonda birer birer, öbürü bir kaydırma ötede.
 
 Sırada: çift panel, gizli dosyalar, sıralama ve yer imleri; ardından dosya işlemleri,
 önizlemeler, arşivler ve Konrul.

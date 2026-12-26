@@ -1,5 +1,5 @@
-//! A pane: the tree of the home folder and the storage volumes, their folders opened in place by a tap; above it, on
-//! a phone without all files access, a card that asks for it.
+//! The two panes, each a tree of the home folder and the storage volumes whose folders open in place by a tap;
+//! above them, on a phone without all files access, a card that asks for it.
 
 use crate::tree::{Row, Top, TopKind, Tree};
 use crate::{Res, format};
@@ -44,41 +44,39 @@ fn tops_of(volumes: &[StorageVolume], home_label: String) -> Vec<Top> {
     tops
 }
 
+/// From this width on (a desktop's window, a tablet, a phone on its side) the two panes are side by side; under it
+/// one fills the screen and a swipe goes to the other.
+const SIDE_BY_SIDE: f32 = 720.0;
+
+/// The two panes (X-plore's), and above them, on a phone without all files access, the card that asks for it. The
+/// volumes and the access are theirs together; each pane has its own tree.
 #[kompozable]
-pub fn Pane() {
+pub fn Panes() {
     let volumes = remember_storage_volumes();
     let tops = tops_of(&volumes.get(), string_resource(Res::string::home_folder()));
-    let tree = remember({
+    // The pane things are done in (the one last touched; on a phone the one shown).
+    let active = remember(|| mutable_state_of(0usize));
+    // The panes' trees, kept here: a phone's pager lets go of the pane it doesn't show, and a window going from wide
+    // to narrow lays them out anew.
+    let trees = remember({
         let tops = tops.clone();
-        move || Rc::new(RefCell::new(Tree::new(tops)))
+        move || Rc::new([RefCell::new(Tree::new(tops.clone())), RefCell::new(Tree::new(tops))])
     });
-    // (the tree changes in place: a change bumps this, so the rows are read again)
+    // (the trees change in place: a change bumps this, so the panes read their rows again)
     let version = remember(|| mutable_state_of(0u64));
-    let _ = version.get();
-    if tree.borrow().tops() != tops.as_slice() {
-        tree.borrow_mut().set_tops(tops);
-    }
-    let rows = tree.borrow().rows();
-    let toggle: Rc<dyn Fn(PathBuf)> = {
-        let (tree, version) = (tree.clone(), version.clone());
-        Rc::new(move |path: PathBuf| {
-            tree.borrow_mut().toggle(&path);
-            version.set(version.get() + 1);
-        })
-    };
 
-    // All files access: read again as the app comes back (the user may have switched it in the settings); once
-    // given, the open folders are read again, now with their files.
+    // All files access: read again as the app comes back (the user may have switched it in the settings).
     let permissions = LocalPermissions.current();
     let access = remember({
         let p = permissions.clone();
         move || mutable_state_of(p.is_external_storage_manager())
     });
+    // (once given, the open folders are read again, now with their files)
     let granted: Rc<dyn Fn()> = {
-        let (tree, access) = (tree.clone(), access.clone());
+        let (access, version, trees) = (access.clone(), version.clone(), trees.clone());
         Rc::new(move || {
             access.set(true);
-            tree.borrow_mut().refresh();
+            trees.iter().for_each(|t| t.borrow_mut().refresh());
             version.set(version.get() + 1);
         })
     };
@@ -99,18 +97,99 @@ pub fn Pane() {
             }
         });
     });
+    let pager = remember_pager_state(page_count = || 2);
 
     // (clear of the phone's status and navigation bars, and of a camera cut-out)
     Column(modifier = Modifier.fill_max_size().window_insets_padding(WindowInsets::safe_drawing()), content = move || {
         if !access.get() {
             AccessCard(ask.clone());
         }
+        let (tops, active, pager, trees, version) = (tops.clone(), active.clone(), pager.clone(), trees.clone(), version.clone());
+        BoxWithConstraints(modifier = Modifier.fill_max_size(), content = move |room: &BoxWithConstraintsScope| {
+            let (tops, active, pager, trees, version) = (tops.clone(), active.clone(), pager.clone(), trees.clone(), version.clone());
+            if room.max_width().0 >= SIDE_BY_SIDE {
+                Row(modifier = Modifier.fill_max_size(), content = move || {
+                    for index in 0..2 {
+                        if index == 1 {
+                            VerticalDivider();
+                        }
+                        let (tops, active, trees, version) = (tops.clone(), active.clone(), trees.clone(), version.clone());
+                        Box(modifier = Modifier.weight(1.0).fill_max_height(), content = move || {
+                            Pane(trees.clone(), index, tops.clone(), version.clone(), active.get() == index, {
+                                let active = active.clone();
+                                Rc::new(move || active.set(index))
+                            });
+                        });
+                    }
+                });
+            } else {
+                // (on a phone the pane shown is the active one)
+                let shown = pager.current_page() as usize;
+                if active.get() != shown {
+                    active.set(shown);
+                }
+                Column(modifier = Modifier.fill_max_size(), content = move || {
+                    PageDots(shown);
+                    let (tops, trees, version) = (tops.clone(), trees.clone(), version.clone());
+                    HorizontalPager(pager.clone(), modifier = Modifier.fill_max_size(), page_content = move |page: i32| {
+                        Pane(trees.clone(), page as usize, tops.clone(), version.clone(), false, Rc::new(|| {}));
+                    });
+                });
+            }
+        });
+    });
+}
+
+/// One pane: its tree (`trees[index]`) of the tops, its folders opened in place. Side by side, a tap in it makes it
+/// the active pane, which a line along its top shows (a phone's dots show its own).
+#[kompozable]
+fn Pane(trees: Rc<[RefCell<Tree>; 2]>, index: usize, tops: Vec<Top>, version: MutableState<u64>, active: bool, activate: Rc<dyn Fn()>) {
+    let _ = version.get();
+    if trees[index].borrow().tops() != tops.as_slice() {
+        trees[index].borrow_mut().set_tops(tops);
+    }
+    let rows = trees[index].borrow().rows();
+    let toggle: Rc<dyn Fn(PathBuf)> = Rc::new(move |path: PathBuf| {
+        activate();
+        trees[index].borrow_mut().toggle(&path);
+        version.set(version.get() + 1);
+    });
+    let colors = MaterialTheme::color_scheme();
+    Column(modifier = Modifier.fill_max_size(), content = move || {
+        Box(
+            modifier = Modifier
+                .fill_max_width()
+                .height(2.dp())
+                .background(if active { colors.primary } else { Color::Transparent }),
+            content = || {},
+        );
         let (rows, toggle) = (rows.clone(), toggle.clone());
         LazyColumn(modifier = Modifier.fill_max_size(), content = move |this: &mut LazyListScope| {
             let toggle = toggle.clone();
             this.items_list(rows.clone(), item_content = move |row: &Row| TreeRow(row.clone(), toggle.clone()));
         });
     });
+}
+
+/// Which of the two panes a phone shows: two dots, the shown one filled.
+#[kompozable]
+fn PageDots(shown: usize) {
+    let colors = MaterialTheme::color_scheme();
+    Row(
+        modifier = Modifier.fill_max_width().padding_hv(0.dp(), 6.dp()),
+        horizontal_arrangement = Arrangement::spaced_by_aligned(8.dp(), Alignment::CenterHorizontally),
+        content = move || {
+            for page in 0..2 {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp())
+                        .clip(CircleShape)
+                        .background(if page == shown { colors.primary } else { colors.outline_variant }),
+                    content = || {},
+                );
+            }
+        },
+    );
 }
 
 /// Asks for all files access: without it a phone shows only the folders of its shared storage, not their files.

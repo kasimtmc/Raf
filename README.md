@@ -13,7 +13,7 @@ Türkçe: [README.tr.md](README.tr.md).
 
 ## Status
 
-Just started. It shows a tree whose folders open in place: your home folder and drives on the desktop, the storage volumes on Android (with all files access, asked for on a card), each with its free space.
+Just started. It shows a tree whose folders open in place: your home folder and drives on the desktop, the storage volumes on Android (with all files access, asked for on a card), each with its free space. It has two panes, each its own tree: side by side in a wide window, and on a phone one at a time, a swipe away from the other.
 
 Next: two panes, hidden files, sorting and bookmarks; then file operations, previews,
 archives and Konrul.

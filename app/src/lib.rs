@@ -18,7 +18,7 @@ pub const TITLE: &str = "Raf";
 pub fn App() {
     let scheme = if is_system_in_dark_theme() { dark_color_scheme() } else { light_color_scheme() };
     MaterialTheme(color_scheme = scheme, content = move || {
-        Surface(modifier = Modifier.fill_max_size(), content = move || ui::Pane());
+        Surface(modifier = Modifier.fill_max_size(), content = move || ui::Panes());
     });
 }
 
