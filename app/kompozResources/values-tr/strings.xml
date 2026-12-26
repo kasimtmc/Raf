@@ -8,4 +8,12 @@
     <string name="access_title">Tüm dosyalara erişim izni ver</string>
     <string name="access_body">İzin olmadan Android, Raf'a yalnız buradaki klasörleri gösterir, içlerindeki dosyaları göstermez.</string>
     <string name="access_allow">İzin ver</string>
+    <string name="menu_more">Diğer seçenekler</string>
+    <string name="show_hidden">Gizli dosyaları göster</string>
+    <string name="sort_name">Ada göre</string>
+    <string name="sort_size">Boyuta göre</string>
+    <string name="sort_modified">Tarihe göre</string>
+    <string name="sort_extension">Uzantıya göre</string>
+    <string name="sort_descending">Ters sırada</string>
+    <string name="dirs_first">Önce klasörler</string>
 </resources>

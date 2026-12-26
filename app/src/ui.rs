@@ -1,11 +1,12 @@
 //! The two panes, each a tree of the home folder and the storage volumes whose folders open in place by a tap;
-//! above them, on a phone without all files access, a card that asks for it.
+//! above them a bar with the menu of how they show folders (hidden files, the order), and on a phone without all
+//! files access, a card that asks for it.
 
 use crate::tree::{Row, Top, TopKind, Tree};
 use crate::{Res, format};
 use kompoz::prelude::*;
 use kompoz::storage_volumes::{StorageVolume, StorageVolumeKind};
-use raf_vfs::{Entry, Kind};
+use raf_vfs::{Entry, Kind, Sort, SortKey};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -98,9 +99,25 @@ pub fn Panes() {
         });
     });
     let pager = remember_pager_state(page_count = || 2);
+    // How both panes show folders: hidden entries or not, and their order.
+    let view = remember(|| mutable_state_of((false, Sort::default())));
+    let set_view: Rc<dyn Fn(bool, Sort)> = {
+        let (view, version, trees) = (view.clone(), version.clone(), trees.clone());
+        Rc::new(move |show_hidden: bool, sort: Sort| {
+            view.set((show_hidden, sort));
+            for t in trees.iter() {
+                let mut t = t.borrow_mut();
+                t.show_hidden = show_hidden;
+                t.sort = sort;
+            }
+            version.set(version.get() + 1);
+        })
+    };
 
     // (clear of the phone's status and navigation bars, and of a camera cut-out)
     Column(modifier = Modifier.fill_max_size().window_insets_padding(WindowInsets::safe_drawing()), content = move || {
+        let (show_hidden, sort) = view.get();
+        TopBar(show_hidden, sort, set_view.clone());
         if !access.get() {
             AccessCard(ask.clone());
         }
@@ -169,6 +186,53 @@ fn Pane(trees: Rc<[RefCell<Tree>; 2]>, index: usize, tops: Vec<Top>, version: Mu
             this.items_list(rows.clone(), item_content = move |row: &Row| TreeRow(row.clone(), toggle.clone()));
         });
     });
+}
+
+/// The bar above the panes: the app's name, and a menu of how folders are shown (hidden files, the order).
+#[kompozable]
+fn TopBar(show_hidden: bool, sort: Sort, set_view: Rc<dyn Fn(bool, Sort)>) {
+    let open = remember(|| mutable_state_of(false));
+    Row(
+        modifier = Modifier.fill_max_width().height(48.dp()).padding_sides(start = 16.dp(), end = 4.dp()),
+        vertical_alignment = Alignment::CenterVertically,
+        content = move || {
+            Text(crate::TITLE, style = MaterialTheme::typography().title_medium, modifier = Modifier.weight(1.0));
+            let (open, set_view) = (open.clone(), set_view.clone());
+            Box(content = move || {
+                let shown = open.clone();
+                IconButton(on_click = move || shown.set(true), content = || {
+                    VectorIcon(Icons::Filled::MoreVert(), Some(string_resource(Res::string::menu_more())));
+                });
+                let (closer, set_view) = (open.clone(), set_view.clone());
+                DropdownMenu(open.get(), on_dismiss_request = move || closer.set(false), content = move || {
+                    let item = |text: String, on: bool, then: (bool, Sort)| {
+                        let (set_view, open) = (set_view.clone(), open.clone());
+                        DropdownMenuItem(
+                            text = move || Text(text.clone()),
+                            on_click = move || {
+                                set_view(then.0, then.1);
+                                open.set(false);
+                            },
+                            trailing_icon = on.then(|| Rc::new(|| VectorIcon(Icons::Filled::Check(), None)) as Rc<dyn Fn()>),
+                        );
+                    };
+                    item(string_resource(Res::string::show_hidden()), show_hidden, (!show_hidden, sort));
+                    HorizontalDivider();
+                    for (key, text) in [
+                        (SortKey::Name, string_resource(Res::string::sort_name())),
+                        (SortKey::Size, string_resource(Res::string::sort_size())),
+                        (SortKey::Modified, string_resource(Res::string::sort_modified())),
+                        (SortKey::Extension, string_resource(Res::string::sort_extension())),
+                    ] {
+                        item(text, sort.key == key, (show_hidden, Sort { key, ..sort }));
+                    }
+                    HorizontalDivider();
+                    item(string_resource(Res::string::sort_descending()), sort.descending, (show_hidden, Sort { descending: !sort.descending, ..sort }));
+                    item(string_resource(Res::string::dirs_first()), sort.dirs_first, (show_hidden, Sort { dirs_first: !sort.dirs_first, ..sort }));
+                });
+            });
+        },
+    );
 }
 
 /// Which of the two panes a phone shows: two dots, the shown one filled.

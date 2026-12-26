@@ -297,4 +297,16 @@ mod tests {
         tree.refresh();
         assert!(outline(&tree).contains(&"1 later.txt".to_string()));
     }
+
+    #[test]
+    fn rows_follow_the_trees_order() {
+        let dir = sample();
+        let mut tree = Tree::new(vec![folder_top(dir.0.clone(), TopKind::Home)]);
+        tree.sort = Sort { key: raf_vfs::SortKey::Name, descending: true, dirs_first: false };
+        let names: Vec<String> = outline(&tree).into_iter().skip(1).collect();
+        assert_eq!(names, ["1 note.txt", "1 Music", "1 Empty"]);
+        tree.sort.dirs_first = true;
+        let names: Vec<String> = outline(&tree).into_iter().skip(1).collect();
+        assert_eq!(names, ["1 Music", "1 Empty", "1 note.txt"]);
+    }
 }

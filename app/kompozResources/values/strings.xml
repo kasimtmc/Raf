@@ -8,4 +8,12 @@
     <string name="access_title">Allow access to all files</string>
     <string name="access_body">Without it Android shows Raf only the folders here, not the files in them.</string>
     <string name="access_allow">Allow</string>
+    <string name="menu_more">More options</string>
+    <string name="show_hidden">Show hidden files</string>
+    <string name="sort_name">By name</string>
+    <string name="sort_size">By size</string>
+    <string name="sort_modified">By date</string>
+    <string name="sort_extension">By extension</string>
+    <string name="sort_descending">Reversed</string>
+    <string name="dirs_first">Folders first</string>
 </resources>
