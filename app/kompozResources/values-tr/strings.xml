@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Raf</string>
+    <string name="folder_empty">Boş klasör</string>
+    <string name="folder_unreadable">Açılamadı: %1$s</string>
+    <string name="home_folder">Ev klasörü</string>
+    <string name="space_free">%1$s boş / %2$s</string>
+    <string name="access_title">Tüm dosyalara erişim izni ver</string>
+    <string name="access_body">İzin olmadan Android, Raf'a yalnız buradaki klasörleri gösterir, içlerindeki dosyaları göstermez.</string>
+    <string name="access_allow">İzin ver</string>
+</resources>

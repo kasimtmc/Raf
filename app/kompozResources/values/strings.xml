@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Raf</string>
+    <string name="folder_empty">Empty folder</string>
+    <string name="folder_unreadable">Couldn't open: %1$s</string>
+    <string name="home_folder">Home</string>
+    <string name="space_free">%1$s free of %2$s</string>
+    <string name="access_title">Allow access to all files</string>
+    <string name="access_body">Without it Android shows Raf only the folders here, not the files in them.</string>
+    <string name="access_allow">Allow</string>
+</resources>
