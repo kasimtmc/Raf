@@ -63,7 +63,16 @@ pub fn request(method: &str, params: JsonObject) -> Result<JsonElement, Error> {
         "files.thumb" => 150,
         _ => 30,
     });
-    result_of(&send(&line_of(method, params))?)
+    let id = next_id();
+    result_of(&send(&line_of(id, method, params))?, id)
+}
+
+/// A request's own number, which its answer carries back: on a phone all of an app's requests go to Konrul as one
+/// connection, whose answers are told apart by it only (one number for all, two at once got each other's answers).
+fn next_id() -> i64 {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Room for answers (KB, as a phone's app gets them: base64 in UTF-16), taken while a request waits for its answer,
@@ -98,19 +107,23 @@ impl Drop for Room {
     }
 }
 
-fn line_of(method: &str, params: JsonObject) -> String {
+fn line_of(id: i64, method: &str, params: JsonObject) -> String {
     build_json_object(|o| {
-        o.put("id", 1);
+        o.put("id", id);
         o.put("method", method);
         o.put("params", params);
     })
     .to_string()
 }
 
-/// An answer line's `result`; its error's code otherwise.
-fn result_of(answer: &str) -> Result<JsonElement, Error> {
+/// An answer line's `result` (the answer to request `id`: another's is none); its error's code otherwise.
+fn result_of(answer: &str, id: i64) -> Result<JsonElement, Error> {
     let answer = Json.try_parse_to_json_element(answer).map_err(|_| "bad_answer".to_string())?;
     let answer = answer.as_object().ok_or_else(|| "bad_answer".to_string())?;
+    let its = answer.get("id").and_then(|i| i.as_primitive().and_then(|p| p.long_or_null()));
+    if its.is_some_and(|its| its != id) {
+        return Err("bad_answer".into());
+    }
     if let Some(error) = answer.get("error") {
         let code = error.as_object().and_then(|e| e.get("code")).and_then(|c| c.as_primitive().map(|p| p.content()));
         return Err(code.unwrap_or_else(|| "bad_answer".into()));
@@ -676,7 +689,8 @@ fn paths_of(paths: &[String]) -> JsonArray {
 /// A device's files fetched into `dest` (a folder here) by Konrul: the transfer's id, and what tells where they
 /// went once it ends.
 pub fn get(id: &str, paths: &[String], dest: &Path) -> Result<(String, Got), Error> {
-    let line = line_of("files.get", params(|o| {
+    let id_of = next_id();
+    let line = line_of(id_of, "files.get", params(|o| {
         o.put("device", id);
         o.put("paths", paths_of(paths));
         o.put("dest", dest.to_string_lossy().as_ref());
@@ -686,7 +700,7 @@ pub fn get(id: &str, paths: &[String], dest: &Path) -> Result<(String, Got), Err
     let (answer, connection) = exchange(&line)?;
     #[cfg(target_os = "android")]
     let answer = send(&line)?;
-    let result = result_of(&answer)?;
+    let result = result_of(&answer, id_of)?;
     let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
     let got = Got { transfer: transfer.clone(), event: "files.got", paths: Arc::new(Mutex::new(None)) };
     #[cfg(not(target_os = "android"))]
@@ -701,7 +715,8 @@ pub fn relay(from: &str, paths: &[String], to: &str, dir: &str, moved: bool) -> 
     if !features()?.iter().any(|f| f == "files.relay") {
         return Err("unknown_method".into());
     }
-    let line = line_of(if moved { "files.move" } else { "files.copy" }, params(|o| {
+    let id_of = next_id();
+    let line = line_of(id_of, if moved { "files.move" } else { "files.copy" }, params(|o| {
         o.put("device", from);
         o.put("paths", paths_of(paths));
         o.put("to", to);
@@ -711,7 +726,7 @@ pub fn relay(from: &str, paths: &[String], to: &str, dir: &str, moved: bool) -> 
     let (answer, connection) = exchange(&line)?;
     #[cfg(target_os = "android")]
     let answer = send(&line)?;
-    let result = result_of(&answer)?;
+    let result = result_of(&answer, id_of)?;
     let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
     let got = Got { transfer: transfer.clone(), event: "files.copied", paths: Arc::new(Mutex::new(None)) };
     #[cfg(not(target_os = "android"))]
@@ -1017,6 +1032,14 @@ fn follow(id: &str, target: &Path, observer: &dyn raf_ops::Observer) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_is_taken_only_for_its_own_request() {
+        assert!(next_id() != next_id());
+        assert!(result_of(r#"{"id":7,"result":{"a":1}}"#, 7).is_ok());
+        assert_eq!(result_of(r#"{"id":8,"result":[]}"#, 7), Err("bad_answer".into()));
+        assert_eq!(result_of(r#"{"id":7,"error":{"code":"timeout"}}"#, 7), Err("timeout".into()));
+    }
 
     #[test]
     fn a_device_path_and_back() {
