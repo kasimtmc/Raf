@@ -475,31 +475,81 @@ fn params(build: impl FnOnce(&mut JsonObjectBuilder)) -> JsonObject {
 
 // ---------- files ----------
 
-/// A device's file read into `local` (a file here), piece by piece; `on_bytes` told how far it is.
-pub fn read_into(path: &Path, local: &Path, on_bytes: &dyn Fn(u64, u64)) -> Result<(), Error> {
-    use std::io::Write;
+/// A device's file read into `local` (a file here), piece by piece, [`READERS`] pieces asked for at once; `on_bytes`
+/// told how far it is and `stop` asked while they come, on the calling thread. (A phone's way: its Konrul can't
+/// write into Raf's own folders, so files.get can't bring them there.)
+#[cfg(target_os = "android")]
+pub fn read_into(path: &Path, local: &Path, on_bytes: &dyn Fn(u64, u64), stop: &dyn Fn() -> bool) -> Result<(), Error> {
+    use std::os::unix::fs::FileExt;
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     let (id, there) = split(path).ok_or_else(|| "bad_request".to_string())?;
-    let mut file = std::fs::File::create(local).map_err(|_| "write_failed".to_string())?;
-    let mut offset: u64 = 0;
-    loop {
-        let result = request("files.read", params(|o| {
-            o.put("device", id.as_str());
-            o.put("path", there.as_str());
-            o.put("offset", offset as i64);
-            o.put("length", READ_PIECE);
-        }))?;
-        let o = result.as_object().ok_or_else(|| "bad_answer".to_string())?;
-        let size = o.get("size").and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0).max(0) as u64;
-        let data = o.get("data").and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default();
-        let bytes = base64(&data).ok_or_else(|| "bad_answer".to_string())?;
-        file.write_all(&bytes).map_err(|_| "write_failed".to_string())?;
-        offset += bytes.len() as u64;
-        on_bytes(offset, size);
-        if bytes.is_empty() || offset >= size {
-            return Ok(());
+    let file = std::fs::File::create(local).map_err(|_| "write_failed".to_string())?;
+    let write = |offset: u64, bytes: &[u8]| file.write_all_at(bytes, offset).map_err(|_| "write_failed".to_string());
+    // (the first piece tells the file's size)
+    let (size, first) = read_piece(&id, &there, 0)?;
+    write(0, &first)?;
+    on_bytes(first.len() as u64, size);
+    let piece = READ_PIECE as u64;
+    let pieces = size.div_ceil(piece);
+    let (next, done) = (AtomicU64::new(1), AtomicU64::new(first.len() as u64));
+    let (stopping, left) = (AtomicBool::new(false), AtomicUsize::new(READERS));
+    let failed = Mutex::new(None::<Error>);
+    std::thread::scope(|scope| {
+        for _ in 0..READERS {
+            scope.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= pieces || stopping.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    match read_piece(&id, &there, k * piece).and_then(|(_, bytes)| write(k * piece, &bytes).map(|_| bytes.len() as u64)) {
+                        Ok(n) => {
+                            done.fetch_add(n, Ordering::Relaxed);
+                        }
+                        Err(code) => {
+                            failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(code);
+                            stopping.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                left.fetch_sub(1, Ordering::Release);
+            });
         }
+        // (how far it is told, and a stop passed on, here while they read)
+        while left.load(Ordering::Acquire) > 0 {
+            std::thread::sleep(Duration::from_millis(100));
+            on_bytes(done.load(Ordering::Relaxed), size);
+            if stop() {
+                stopping.store(true, Ordering::Relaxed);
+            }
+        }
+    });
+    match failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        Some(code) => Err(code),
+        None => Ok(()),
     }
 }
+
+/// One `files.read` piece of a device's file at `offset`: the file's size and the piece's bytes.
+#[cfg(target_os = "android")]
+fn read_piece(id: &str, there: &str, offset: u64) -> Result<(u64, Vec<u8>), Error> {
+    let result = request("files.read", params(|o| {
+        o.put("device", id);
+        o.put("path", there);
+        o.put("offset", offset as i64);
+        o.put("length", READ_PIECE);
+    }))?;
+    let o = result.as_object().ok_or_else(|| "bad_answer".to_string())?;
+    let size = o.get("size").and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0).max(0) as u64;
+    let data = o.get("data").and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default();
+    Ok((size, base64(&data).ok_or_else(|| "bad_answer".to_string())?))
+}
+
+/// How many `files.read` pieces are asked for at once: a piece's way there and back is most of its time (a 30 MB
+/// file from a phone, read on a computer: 15 s one at a time, 7 s four at a time, hardly less with eight).
+#[cfg(target_os = "android")]
+const READERS: usize = 4;
 
 /// A small picture of the picture at `path` on its device, made there by Konrul (`files.thumb`): its file's bytes.
 pub fn thumb(path: &Path) -> Result<Vec<u8>, Error> {
@@ -515,6 +565,7 @@ pub fn thumb(path: &Path) -> Result<Vec<u8>, Error> {
     base64(&image).ok_or_else(|| "bad_answer".into())
 }
 
+#[cfg(target_os = "android")]
 /// How much of a file one `files.read` asks for (bytes): half of Konrul's most, as its answer (base64, then a Java
 /// string of UTF-16 on a phone) must stay under Android's 1 MiB for a provider call's reply, which 512 KiB passes.
 const READ_PIECE: i64 = 256 * 1024;
@@ -817,7 +868,7 @@ pub fn code_of(message: &str) -> Option<&str> {
 /// device's files into another of its folders (copied or moved there), or into another device's folder (sent
 /// straight there by their Konruls). Files of more than one place at once are not.
 pub fn run_job(job: &raf_ops::Job, observer: &dyn raf_ops::Observer) -> Result<raf_ops::Report, raf_ops::Failure> {
-    use raf_ops::{Failure, Kind as JobKind, Progress, Report};
+    use raf_ops::{Failure, Kind as JobKind, Report};
     let moved = job.kind == JobKind::Move;
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let remote: Vec<Option<(String, String)>> = job.sources.iter().map(|s| split(s)).collect();
@@ -831,14 +882,18 @@ pub fn run_job(job: &raf_ops::Job, observer: &dyn raf_ops::Observer) -> Result<r
             let id = device.unwrap_or_default();
             std::fs::create_dir_all(&job.target).map_err(|error| Failure::Io { path: job.target.clone(), error })?;
             let mut placed: Vec<PathBuf> = job.sources.iter().map(|s| job.target.join(name(s))).collect();
-            if is_opening(&job.target) {
+            // (to be opened, on a phone: read here piece by piece, as its Konrul can't write into Raf's cache; a
+            // computer's Konrul fetches them there, faster)
+            if cfg!(target_os = "android") && is_opening(&job.target) {
+                #[cfg(target_os = "android")]
                 for (source, local) in job.sources.iter().zip(&placed) {
                     let current = Some(source.clone());
-                    read_into(source, local, &|done, total| {
-                        observer.progress(&Progress { items_done: 0, items_total: 1, bytes_done: done, bytes_total: total, current: current.clone() });
-                    })
-                    .map_err(|code| failure(source, code))?;
+                    let told = |done, total| {
+                        observer.progress(&raf_ops::Progress { items_done: 0, items_total: 1, bytes_done: done, bytes_total: total, current: current.clone() });
+                    };
+                    read_into(source, local, &told, &|| observer.cancelled()).map_err(|code| failure(source, code))?;
                     if observer.cancelled() {
+                        let _ = std::fs::remove_file(local);
                         return Err(Failure::Cancelled);
                     }
                 }
