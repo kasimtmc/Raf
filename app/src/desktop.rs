@@ -153,9 +153,20 @@ impl Act {
         // (a device's file: fetched into Raf's cache first, as an operation that shows how far it is; opened as it
         // ends)
         if crate::konrul::is_remote(&entry.path) {
-            if let Some(target) = crate::konrul::opening_dir() {
-                self.ops.add(raf_ops::Job { kind: raf_ops::Kind::Copy, sources: vec![entry.path.clone()], target });
+            let Some(target) = crate::konrul::opening_dir() else { return };
+            let job = raf_ops::Job { kind: raf_ops::Kind::Copy, sources: vec![entry.path.clone()], target };
+            // (a song: handed to Tını here, which streams it from its device, if there is one)
+            if crate::thumbs::type_of(entry) == kompoz::file_icons::FileType::Audio {
+                let (path, ops) = (entry.path.clone(), self.ops.clone());
+                self.scope.launch(async move {
+                    let played = with_context_background(Dispatchers::IO, move || async move { crate::konrul::play_in_tini(&[path], 0) }).await;
+                    if !played {
+                        ops.add(job);
+                    }
+                });
+                return;
             }
+            self.ops.add(job);
             return;
         }
         let (path, ops) = (entry.path.clone(), self.ops.clone());

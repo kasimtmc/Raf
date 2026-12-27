@@ -559,6 +559,36 @@ pub fn thumb(path: &Path, size: i32, media: bool) -> Result<Vec<u8>, Error> {
     base64(&image).ok_or_else(|| "bad_answer".into())
 }
 
+/// A device's songs played by Tını here, which streams them from there itself (Konrul's `apps.send` to this
+/// device's Tını, `play_remote`), `index` the one it starts with; false if it can't be (no Tını here, a Konrul
+/// that can't send to this device's apps, the songs on more than one device): then they are fetched as any file.
+pub fn play_in_tini(paths: &[PathBuf], index: usize) -> bool {
+    let Some((device, there)) = songs_of(paths) else { return false };
+    if !features().is_ok_and(|f| f.iter().any(|f| f == "apps.local")) {
+        return false;
+    }
+    let has = request("apps.has", json_of!({ "device": "", "app": "tini" }));
+    if !has.is_ok_and(|h| h["installed"].boolean_or_null() == Some(true)) {
+        return false;
+    }
+    let body = json_of!({ "tini": 1, "type": "play_remote", "device": device, "paths": there, "index": index.min(paths.len() - 1) });
+    request("apps.send", json_of!({ "device": "", "app": "tini", "open": true, "body": body })).is_ok()
+}
+
+/// The device the songs at `paths` are on and their paths there, if they are all on one.
+fn songs_of(paths: &[PathBuf]) -> Option<(String, Vec<String>)> {
+    let mut device = None;
+    let mut there = Vec::new();
+    for path in paths {
+        let (id, at) = split(path)?;
+        if device.get_or_insert_with(|| id.clone()) != &id {
+            return None;
+        }
+        there.push(at);
+    }
+    Some((device?, there))
+}
+
 /// The devices that didn't answer a video's or a song's `files.thumb` (their Konrul too old for it), not asked again
 /// while Raf runs.
 static SILENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -961,6 +991,18 @@ fn follow(id: &str, target: &Path, observer: &dyn raf_ops::Observer) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn songs_for_tini_are_all_on_one_device() {
+        let at = |s: &str| PathBuf::from(s);
+        assert_eq!(
+            songs_of(&[at("konrul:p/Music/a.mp3"), at("konrul:p/Music/b.flac")]),
+            Some(("p".to_string(), vec!["/Music/a.mp3".to_string(), "/Music/b.flac".to_string()]))
+        );
+        assert_eq!(songs_of(&[at("konrul:p/a.mp3"), at("konrul:q/b.mp3")]), None);
+        assert_eq!(songs_of(&[at("/home/k/a.mp3")]), None);
+        assert_eq!(songs_of(&[]), None);
+    }
 
     #[test]
     fn an_answer_is_taken_only_for_its_own_request() {
