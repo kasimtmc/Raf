@@ -607,16 +607,50 @@ pub fn get(id: &str, paths: &[String], dest: &Path) -> Result<(String, Got), Err
     let answer = send(&line)?;
     let result = result_of(&answer)?;
     let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
-    let got = Got { transfer: transfer.clone(), paths: Arc::new(Mutex::new(None)) };
+    let got = Got { transfer: transfer.clone(), event: "files.got", paths: Arc::new(Mutex::new(None)) };
     #[cfg(not(target_os = "android"))]
     got.listen(connection);
     Ok((transfer, got))
+}
+
+/// Device `from`'s files sent straight into `dir` on device `to` by their Konruls (`moved`: moved), not through
+/// here: the transfer's id, and what tells where they went (`files.copied`) once it ends.
+pub fn relay(from: &str, paths: &[String], to: &str, dir: &str, moved: bool) -> Result<(String, Got), Error> {
+    // (an older Konrul here would take the files.copy as one inside `from`: asked first whether it knows it)
+    if !features()?.iter().any(|f| f == "files.relay") {
+        return Err("unknown_method".into());
+    }
+    let line = line_of(if moved { "files.move" } else { "files.copy" }, params(|o| {
+        o.put("device", from);
+        o.put("paths", paths_of(paths));
+        o.put("to", to);
+        o.put("dir", dir);
+    }));
+    #[cfg(not(target_os = "android"))]
+    let (answer, connection) = exchange(&line)?;
+    #[cfg(target_os = "android")]
+    let answer = send(&line)?;
+    let result = result_of(&answer)?;
+    let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
+    let got = Got { transfer: transfer.clone(), event: "files.copied", paths: Arc::new(Mutex::new(None)) };
+    #[cfg(not(target_os = "android"))]
+    got.listen(connection);
+    Ok((transfer, got))
+}
+
+/// What this device's Konrul can be asked (`status`' `features`).
+fn features() -> Result<Vec<String>, Error> {
+    let result = request("status", params(|_| {}))?;
+    let features = result.as_object().and_then(|o| o.get("features").and_then(|f| f.as_array().cloned()));
+    Ok(features.unwrap_or_default().iter().filter_map(|f| f.as_primitive().map(|p| p.content())).collect())
 }
 
 /// Where a download's files went, as Konrul's `files.got` tells (a name taken gets " (2)"; on a phone without all
 /// files access they stay in Konrul's own folder).
 pub struct Got {
     transfer: String,
+    /// `files.got`, or a relay's `files.copied`.
+    event: &'static str,
     /// (a computer's: filled by the connection's thread; a phone asks `events` instead)
     #[cfg_attr(target_os = "android", allow(dead_code))]
     paths: Arc<Mutex<Option<Vec<String>>>>,
@@ -628,7 +662,7 @@ impl Got {
     #[cfg(not(target_os = "android"))]
     fn listen(&self, mut connection: Connection) {
         use std::io::{BufRead, ErrorKind};
-        let (transfer, paths) = (self.transfer.clone(), Arc::downgrade(&self.paths));
+        let (transfer, event, paths) = (self.transfer.clone(), self.event, Arc::downgrade(&self.paths));
         std::thread::spawn(move || loop {
             let mut line = String::new();
             match connection.read_line(&mut line) {
@@ -640,7 +674,7 @@ impl Got {
                 }
                 Err(_) => return,
                 Ok(_) => {
-                    if let Some(got) = got_of(&line, &transfer) {
+                    if let Some(got) = got_of(&line, event, &transfer) {
                         if let Some(paths) = paths.upgrade() {
                             *paths.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
                         }
@@ -667,7 +701,7 @@ impl Got {
                     o.put("wait_ms", left.max(1));
                 }))
                 .ok()?;
-                let found = events.as_array().and_then(|a| a.iter().find_map(|e| got_in(e, &self.transfer)));
+                let found = events.as_array().and_then(|a| a.iter().find_map(|e| got_in(e, self.event, &self.transfer)));
                 if found.is_some() {
                     return found;
                 }
@@ -681,23 +715,23 @@ impl Got {
     }
 }
 
-/// The paths of a `files.got` line of transfer `id`, if it is one.
+/// The paths of a `files.got` (`name`) line of transfer `id`, if it is one.
 #[cfg_attr(target_os = "android", allow(dead_code))]
-fn got_of(line: &str, id: &str) -> Option<Vec<String>> {
-    got_in(&Json.try_parse_to_json_element(line.trim()).ok()?, id)
+fn got_of(line: &str, name: &str, id: &str) -> Option<Vec<String>> {
+    got_in(&Json.try_parse_to_json_element(line.trim()).ok()?, name, id)
 }
 
-/// The paths of a `files.got` event of transfer `id`, if it is one.
-fn got_in(event: &JsonElement, id: &str) -> Option<Vec<String>> {
+/// The paths of a `files.got` (`name`) event of transfer `id`, if it is one.
+fn got_in(event: &JsonElement, name: &str, id: &str) -> Option<Vec<String>> {
     let o = event.as_object()?;
-    if field(o, "event") != "files.got" || field(o, "transfer_id") != id {
+    if field(o, "event") != name || field(o, "transfer_id") != id {
         return None;
     }
     let paths = o.get("paths")?.as_array()?.iter().filter_map(|p| p.as_primitive().map(|p| p.content())).collect();
     Some(paths)
 }
 
-/// How long `files.got` is waited for once its transfer is done (Konrul tells it just after).
+/// How long `files.got` (`files.copied`) is waited for once its transfer is done (Konrul tells it just after).
 const GOT_WAIT: Duration = Duration::from_secs(3);
 
 /// Files here sent into `dir` on device `id` by Konrul: the transfer's id.
@@ -780,7 +814,8 @@ pub fn code_of(message: &str) -> Option<&str> {
 
 /// A job with a device's files run (on the operation's thread): a device's files into a folder here (fetched by
 /// Konrul; read piece by piece when they are to be opened), files here into a device's folder (sent by Konrul), a
-/// device's files into another of its folders (copied or moved there). Between two devices nothing is done.
+/// device's files into another of its folders (copied or moved there), or into another device's folder (sent
+/// straight there by their Konruls). Files of more than one place at once are not.
 pub fn run_job(job: &raf_ops::Job, observer: &dyn raf_ops::Observer) -> Result<raf_ops::Report, raf_ops::Failure> {
     use raf_ops::{Failure, Kind as JobKind, Progress, Report};
     let moved = job.kind == JobKind::Move;
@@ -838,6 +873,18 @@ pub fn run_job(job: &raf_ops::Job, observer: &dyn raf_ops::Observer) -> Result<r
             let dir = there_of(&id, there);
             copy_there(&id, &theres, &dir, moved).map_err(|code| failure(&job.target, code))?;
             Ok(Report { placed: job.sources.iter().map(|s| path_of(&id, &child_of(&dir, &name(s)))).collect(), skipped: 0 })
+        }
+        // A device's files into another device's folder.
+        Some((to, there)) if all_remote => {
+            let from = device.unwrap_or_default();
+            let dir = there_of(&to, there);
+            let (transfer, got) = relay(&from, &theres, &to, &dir, moved).map_err(|code| failure(&job.target, code))?;
+            follow(&transfer, &job.target, observer)?;
+            let placed = match got.wait(GOT_WAIT).filter(|p| !p.is_empty()) {
+                Some(paths) => paths.iter().map(|p| path_of(&to, p)).collect(),
+                None => job.sources.iter().map(|s| path_of(&to, &child_of(&dir, &name(s)))).collect(),
+            };
+            Ok(Report { placed, skipped: 0 })
         }
         _ => Err(failure(&job.target, "two_devices".into())),
     }
@@ -904,9 +951,12 @@ mod tests {
     #[test]
     fn files_got_is_told_for_its_transfer() {
         let line = r#"{"event":"files.got","transfer_id":"t1","device_id":"d","paths":["/home/k/a.txt","/home/k/b (2).txt"]}"#;
-        assert_eq!(got_of(line, "t1"), Some(vec!["/home/k/a.txt".to_string(), "/home/k/b (2).txt".to_string()]));
-        assert_eq!(got_of(line, "t2"), None);
-        assert_eq!(got_of(r#"{"id":1,"result":{}}"#, "t1"), None);
+        assert_eq!(got_of(line, "files.got", "t1"), Some(vec!["/home/k/a.txt".to_string(), "/home/k/b (2).txt".to_string()]));
+        assert_eq!(got_of(line, "files.got", "t2"), None);
+        assert_eq!(got_of(line, "files.copied", "t1"), None);
+        assert_eq!(got_of(r#"{"id":1,"result":{}}"#, "files.got", "t1"), None);
+        let copied = r#"{"event":"files.copied","transfer_id":"t3","device_id":"b","from_device_id":"a","paths":["/sdcard/Download/a (2).txt"]}"#;
+        assert_eq!(got_of(copied, "files.copied", "t3"), Some(vec!["/sdcard/Download/a (2).txt".to_string()]));
     }
 
     #[test]
