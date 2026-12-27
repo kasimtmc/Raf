@@ -219,12 +219,9 @@ impl Act {
         if selection.is_empty() {
             return false;
         }
-        // (a device's files have no trash here: deleted for good, once the user says so)
-        if selection.iter().any(|p| crate::konrul::is_remote(p)) {
-            self.asking.set(Some(Asking::Delete(selection)));
-            return true;
-        }
-        if self.trashes.is_empty() {
+        // (a device's files go to that device's own trash, by Konrul)
+        let remote = selection.iter().any(|p| crate::konrul::is_remote(p));
+        if self.trashes.is_empty() && !remote {
             return false;
         }
         if self.prefs.get().ask_trash {
@@ -237,16 +234,18 @@ impl Act {
     /// The selected entries deleted for good, once the user says so (Shift+Delete); whether there were any.
     fn delete_selection(&self) -> bool {
         let selection = self.chosen();
-        if selection.is_empty() {
+        // (a device's files can't be: Konrul puts them in that device's trash)
+        if selection.is_empty() || selection.iter().any(|p| crate::konrul::is_remote(p)) {
             return false;
         }
         self.asking.set(Some(Asking::Delete(selection)));
         true
     }
 
-    /// `paths` removed for good, the folders shown read again; what couldn't be told, and stops the rest.
+    /// `paths` removed for good (a device's put in its trash), the folders shown read again; what couldn't be told,
+    /// and stops the rest.
     fn delete(&self, paths: &[PathBuf]) {
-        // (a device's files: deleted there by Konrul, off the UI thread)
+        // (a device's files: put in its trash there by Konrul, off the UI thread)
         let remote: Vec<(String, String)> = paths.iter().filter_map(|p| crate::konrul::split(p)).collect();
         if !remote.is_empty() {
             let me = self.clone();
@@ -282,10 +281,15 @@ impl Act {
     /// `paths` put in the trash, the folders shown read again; whether there was a trash to put them in. What
     /// couldn't be put there is told, and stops the rest.
     fn put_in_trash(&self, paths: &[PathBuf]) -> bool {
-        let Some(home) = self.trashes.first() else { return false };
         if paths.is_empty() {
             return false;
         }
+        // (a device's: into its own trash, by Konrul)
+        if paths.iter().any(|p| crate::konrul::is_remote(p)) {
+            self.delete(paths);
+            return true;
+        }
+        let Some(home) = self.trashes.first() else { return false };
         let now = format::trash_date(std::time::SystemTime::now());
         for path in paths {
             if let Err(error) = trash::move_to_trash(path, home, &now) {
@@ -2234,17 +2238,20 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
         let (act, path) = (act.clone(), entry.path.clone());
         add(string_resource(Res::string::details_copy_path()), crate::icons::link(), false, false, Rc::new(move || act.copy_path(&path)));
     }
-    // (the phone's trash is the system's media store's: not here yet)
-    if !act.trashes.is_empty() && entry.kind != Kind::Other && !remote {
+    // (the phone's trash is the system's media store's: not here yet; a device's its own, by Konrul)
+    if (!act.trashes.is_empty() || remote) && entry.kind != Kind::Other {
         let trasher = act.clone();
         add(string_resource(Res::string::trash_ask_confirm()), crate::icons::trash(), true, true, Rc::new(move || {
             trasher.trash_selection();
         }));
     }
-    let deleter = act.clone();
-    add(string_resource(Res::string::trash_erase()), crate::icons::trash_forever(), false, false, Rc::new(move || {
-        deleter.delete_selection();
-    }));
+    // (a device's: Konrul only puts them in its trash)
+    if !remote {
+        let deleter = act.clone();
+        add(string_resource(Res::string::trash_erase()), crate::icons::trash_forever(), false, false, Rc::new(move || {
+            deleter.delete_selection();
+        }));
+    }
     if act.compact {
         // (the details shown are the selection's: the entry selected for them, if it isn't)
         let (sheet, act, path) = (act.sheet.clone(), act.clone(), entry.path.clone());
@@ -2543,7 +2550,7 @@ fn Picture(entry: Entry, icon: Modifier, area: Modifier, image: Modifier, scale:
 #[kompozable]
 fn EntryButtons(entry: Entry, act: Act) {
     let more = remember_keyed(entry.path.clone(), || mutable_state_of(false));
-    let trash = !act.trashes.is_empty() && entry.kind != Kind::Other;
+    let trash = (!act.trashes.is_empty() || crate::konrul::is_remote(&entry.path)) && entry.kind != Kind::Other;
     Row(
         modifier = Modifier.padding_sides(top = 16.dp()),
         horizontal_arrangement = Arrangement::spaced_by(12.dp()),
