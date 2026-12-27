@@ -54,7 +54,48 @@ pub type Error = String;
 
 /// One request and its answer's `result`; the error's code otherwise.
 pub fn request(method: &str, params: JsonObject) -> Result<JsonElement, Error> {
+    // (on a phone, room kept for the answer: all the answers an app is waiting for share 1 MiB, and a call that
+    // doesn't fit comes back empty)
+    #[cfg(target_os = "android")]
+    let _room = Room::take(match method {
+        "files.read" => 720,
+        "files.list" | "files.search" => 600,
+        "files.thumb" => 150,
+        _ => 30,
+    });
     result_of(&send(&line_of(method, params))?)
+}
+
+/// Room for answers (KB, as a phone's app gets them: base64 in UTF-16), taken while a request waits for its answer,
+/// all of them kept under Android's 1 MiB.
+#[cfg(target_os = "android")]
+struct Room(usize);
+
+#[cfg(target_os = "android")]
+static ROOM: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
+#[cfg(target_os = "android")]
+impl Room {
+    /// How much room there is, a little under 1 MiB.
+    const ALL: usize = 900;
+
+    /// `kb` of room, waited for (all of it, when nothing else is waiting).
+    fn take(kb: usize) -> Room {
+        let mut used = ROOM.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *used > 0 && *used + kb > Self::ALL {
+            used = ROOM.1.wait(used).unwrap_or_else(|e| e.into_inner());
+        }
+        *used += kb;
+        Room(kb)
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for Room {
+    fn drop(&mut self) {
+        *ROOM.0.lock().unwrap_or_else(|e| e.into_inner()) -= self.0;
+        ROOM.1.notify_all();
+    }
 }
 
 fn line_of(method: &str, params: JsonObject) -> String {
@@ -475,59 +516,24 @@ fn params(build: impl FnOnce(&mut JsonObjectBuilder)) -> JsonObject {
 
 // ---------- files ----------
 
-/// A device's file read into `local` (a file here), piece by piece, [`READERS`] pieces asked for at once; `on_bytes`
-/// told how far it is and `stop` asked while they come, on the calling thread. (A phone's way: its Konrul can't
-/// write into Raf's own folders, so files.get can't bring them there.)
+/// A device's file read into `local` (a file here), piece by piece; `on_bytes` told how far it is, `stop` asked
+/// between pieces. (A phone's way: its Konrul can't write into Raf's own folders, so files.get can't bring them
+/// there. One piece at a time: all the answers a phone's app is waiting for share 1 MiB, and one piece's takes about
+/// 700 KB of it, so two at once fail.)
 #[cfg(target_os = "android")]
 pub fn read_into(path: &Path, local: &Path, on_bytes: &dyn Fn(u64, u64), stop: &dyn Fn() -> bool) -> Result<(), Error> {
-    use std::os::unix::fs::FileExt;
-    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::io::Write;
     let (id, there) = split(path).ok_or_else(|| "bad_request".to_string())?;
-    let file = std::fs::File::create(local).map_err(|_| "write_failed".to_string())?;
-    let write = |offset: u64, bytes: &[u8]| file.write_all_at(bytes, offset).map_err(|_| "write_failed".to_string());
-    // (the first piece tells the file's size)
-    let (size, first) = read_piece(&id, &there, 0)?;
-    write(0, &first)?;
-    on_bytes(first.len() as u64, size);
-    let piece = READ_PIECE as u64;
-    let pieces = size.div_ceil(piece);
-    let (next, done) = (AtomicU64::new(1), AtomicU64::new(first.len() as u64));
-    let (stopping, left) = (AtomicBool::new(false), AtomicUsize::new(READERS));
-    let failed = Mutex::new(None::<Error>);
-    std::thread::scope(|scope| {
-        for _ in 0..READERS {
-            scope.spawn(|| {
-                loop {
-                    let k = next.fetch_add(1, Ordering::Relaxed);
-                    if k >= pieces || stopping.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    match read_piece(&id, &there, k * piece).and_then(|(_, bytes)| write(k * piece, &bytes).map(|_| bytes.len() as u64)) {
-                        Ok(n) => {
-                            done.fetch_add(n, Ordering::Relaxed);
-                        }
-                        Err(code) => {
-                            failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(code);
-                            stopping.store(true, Ordering::Relaxed);
-                            break;
-                        }
-                    }
-                }
-                left.fetch_sub(1, Ordering::Release);
-            });
+    let mut file = std::fs::File::create(local).map_err(|_| "write_failed".to_string())?;
+    let mut offset: u64 = 0;
+    loop {
+        let (size, bytes) = read_piece(&id, &there, offset)?;
+        file.write_all(&bytes).map_err(|_| "write_failed".to_string())?;
+        offset += bytes.len() as u64;
+        on_bytes(offset, size);
+        if bytes.is_empty() || offset >= size || stop() {
+            return Ok(());
         }
-        // (how far it is told, and a stop passed on, here while they read)
-        while left.load(Ordering::Acquire) > 0 {
-            std::thread::sleep(Duration::from_millis(100));
-            on_bytes(done.load(Ordering::Relaxed), size);
-            if stop() {
-                stopping.store(true, Ordering::Relaxed);
-            }
-        }
-    });
-    match failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
-        Some(code) => Err(code),
-        None => Ok(()),
     }
 }
 
@@ -545,11 +551,6 @@ fn read_piece(id: &str, there: &str, offset: u64) -> Result<(u64, Vec<u8>), Erro
     let data = o.get("data").and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default();
     Ok((size, base64(&data).ok_or_else(|| "bad_answer".to_string())?))
 }
-
-/// How many `files.read` pieces are asked for at once: a piece's way there and back is most of its time (a 30 MB
-/// file from a phone, read on a computer: 15 s one at a time, 7 s four at a time, hardly less with eight).
-#[cfg(target_os = "android")]
-const READERS: usize = 4;
 
 /// A small picture (`size` on its longer side at most) of the picture at `path` on its device, made there by Konrul
 /// (`files.thumb`): its file's bytes. Of a video (`media`), its frame about a second in, of a song its cover: asked
@@ -920,7 +921,11 @@ pub fn run_job(job: &raf_ops::Job, observer: &dyn raf_ops::Observer) -> Result<r
                     let told = |done, total| {
                         observer.progress(&raf_ops::Progress { items_done: 0, items_total: 1, bytes_done: done, bytes_total: total, current: current.clone() });
                     };
-                    read_into(source, local, &told, &|| observer.cancelled()).map_err(|code| failure(source, code))?;
+                    // (what was read of it removed when it fails: never opened half)
+                    read_into(source, local, &told, &|| observer.cancelled()).map_err(|code| {
+                        let _ = std::fs::remove_file(local);
+                        failure(source, code)
+                    })?;
                     if observer.cancelled() {
                         let _ = std::fs::remove_file(local);
                         return Err(Failure::Cancelled);
