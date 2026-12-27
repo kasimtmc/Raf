@@ -53,7 +53,7 @@ pub type Error = String;
 // ---------- requests ----------
 
 /// One request and its answer's `result`; the error's code otherwise.
-pub fn request(method: &str, params: JsonObject) -> Result<JsonElement, Error> {
+pub fn request(method: &str, params: JsonElement) -> Result<JsonElement, Error> {
     // (on a phone, room kept for the answer: all the answers an app is waiting for share 1 MiB, and a call that
     // doesn't fit comes back empty)
     #[cfg(target_os = "android")]
@@ -107,28 +107,20 @@ impl Drop for Room {
     }
 }
 
-fn line_of(id: i64, method: &str, params: JsonObject) -> String {
-    build_json_object(|o| {
-        o.put("id", id);
-        o.put("method", method);
-        o.put("params", params);
-    })
-    .to_string()
+fn line_of(id: i64, method: &str, params: JsonElement) -> String {
+    json_of!({ "id": id, "method": method, "params": params }).to_string()
 }
 
 /// An answer line's `result` (the answer to request `id`: another's is none); its error's code otherwise.
 fn result_of(answer: &str, id: i64) -> Result<JsonElement, Error> {
     let answer = Json.try_parse_to_json_element(answer).map_err(|_| "bad_answer".to_string())?;
-    let answer = answer.as_object().ok_or_else(|| "bad_answer".to_string())?;
-    let its = answer.get("id").and_then(|i| i.as_primitive().and_then(|p| p.long_or_null()));
-    if its.is_some_and(|its| its != id) {
+    if !answer.is_object() || answer["id"].long_or_null().is_some_and(|its| its != id) {
         return Err("bad_answer".into());
     }
-    if let Some(error) = answer.get("error") {
-        let code = error.as_object().and_then(|e| e.get("code")).and_then(|c| c.as_primitive().map(|p| p.content()));
-        return Err(code.unwrap_or_else(|| "bad_answer".into()));
+    if !answer["error"].is_null() {
+        return Err(answer["error"]["code"].content_or_null().unwrap_or_else(|| "bad_answer".into()));
     }
-    Ok(answer.get("result").unwrap_or(JsonElement::Primitive(JsonPrimitive::string(""))))
+    Ok(answer["result"].clone())
 }
 
 /// A request line sent, its answer line read (on Android: one provider call).
@@ -218,19 +210,17 @@ fn connect() -> std::io::Result<std::fs::File> {
 
 /// The paired devices, as Konrul knows them now.
 pub fn devices() -> Result<Vec<Device>, Error> {
-    let result = request("devices", JsonObject::new(Vec::<(String, JsonElement)>::new()))?;
+    let result = request("devices", json_of!({}))?;
     let devices = result.as_array().map(|a| a.iter().filter_map(device_of).collect()).unwrap_or_default();
     Ok(devices)
 }
 
-fn device_of(element: &JsonElement) -> Option<Device> {
-    let o = element.as_object()?;
-    let text = |key: &str| o.get(key).and_then(|v| v.as_primitive().and_then(|p| p.content_or_null()));
+fn device_of(e: &JsonElement) -> Option<Device> {
     Some(Device {
-        id: text("id")?,
-        name: text("name").unwrap_or_default(),
-        platform: text("platform").unwrap_or_default(),
-        online: o.get("online").and_then(|v| v.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false),
+        id: e["id"].content_or_null()?,
+        name: text(&e["name"]),
+        platform: text(&e["platform"]),
+        online: e["online"].boolean_or_null().unwrap_or(false),
     })
 }
 
@@ -396,16 +386,13 @@ pub fn fetch(path: &Path) -> Result<Vec<Entry>, Error> {
     let mut all = Vec::new();
     loop {
         let offset = all.len() as i64;
-        let result = request("files.list", params(|o| {
-            o.put("device", id.as_str());
-            o.put("path", there.as_str());
-            o.put("offset", offset);
-            o.put("limit", LIST_PAGE);
-        }))?;
-        let o = result.as_object().ok_or_else(|| "bad_answer".to_string())?;
-        let page = entries_of(&id, o);
+        let result = request("files.list", json_of!({ "device": &id, "path": &there, "offset": offset, "limit": LIST_PAGE }))?;
+        if !result.is_object() {
+            return Err("bad_answer".into());
+        }
+        let page = entries_of(&id, &result);
         // (a Konrul without paging tells no total: what came is all)
-        let total = o.get("total").and_then(|v| v.as_primitive().and_then(|p| p.long_or_null()));
+        let total = result["total"].long_or_null();
         let came = page.len();
         all.extend(page);
         match total {
@@ -419,33 +406,30 @@ pub fn fetch(path: &Path) -> Result<Vec<Entry>, Error> {
 const LIST_PAGE: i64 = 2000;
 
 /// The entries of one `files.list` answer, the device's root noted.
-fn entries_of(id: &str, o: &JsonObject) -> Vec<Entry> {
-    let text = |key: &str| o.get(key).and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default();
-    let (listed, root) = (text("path"), text("root"));
+fn entries_of(id: &str, o: &JsonElement) -> Vec<Entry> {
+    let (listed, root) = (text(&o["path"]), text(&o["root"]));
     if !root.is_empty() {
         let mut roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
         roots.get_or_insert_with(HashMap::new).insert(id.to_string(), root);
     }
-    let entries = o.get("entries").and_then(|e| e.as_array().cloned()).unwrap_or_default();
+    let entries = o["entries"].as_array().map(|a| a.iter().collect::<Vec<_>>()).unwrap_or_default();
     entries
-        .iter()
+        .into_iter()
         .filter_map(|e| {
-            let e = e.as_object()?;
-            let name = e.get("name")?.as_primitive()?.content();
+            let name = e["name"].content_or_null()?;
             Some(entry_of(id, &child_of(&listed, &name), name, e))
         })
         .collect()
 }
 
 /// An entry as Konrul tells it (`{name, dir, size, mtime}`), at `there` on device `id`.
-fn entry_of(id: &str, there: &str, name: String, e: &JsonObject) -> Entry {
-    let dir = e.get("dir").and_then(|d| d.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false);
-    let number = |key: &str| e.get(key).and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0);
-    let mtime = number("mtime");
+fn entry_of(id: &str, there: &str, name: String, e: &JsonElement) -> Entry {
+    let dir = e["dir"].boolean_or_null().unwrap_or(false);
+    let mtime = e["mtime"].long_or_null().unwrap_or(0);
     Entry {
         path: path_of(id, there),
         kind: if dir { Kind::Dir } else { Kind::File },
-        size: number("size").max(0) as u64,
+        size: e["size"].long_or_null().unwrap_or(0).max(0) as u64,
         modified: (mtime > 0).then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(mtime as u64)),
         created: None,
         hidden: name.starts_with('.'),
@@ -467,17 +451,10 @@ pub fn search(folder: &Path, query: &str, hidden: bool, sink: &raf_vfs::search::
         return sink.fail("bad_request".into());
     };
     let ask = |offset: i64, cancel: bool| {
-        request("files.search", params(|o| {
-            o.put("device", id.as_str());
-            o.put("path", there.as_str());
-            o.put("query", query);
-            o.put("hidden", hidden);
-            o.put("offset", offset);
-            o.put("limit", SEARCH_PAGE);
-            if cancel {
-                o.put("cancel", true);
-            }
-        }))
+        let params = json_of!({
+            "device": &id, "path": &there, "query": query, "hidden": hidden, "offset": offset, "limit": SEARCH_PAGE, "cancel": cancel,
+        });
+        request("files.search", params)
     };
     let mut offset = 0i64;
     loop {
@@ -489,17 +466,17 @@ pub fn search(folder: &Path, query: &str, hidden: bool, sink: &raf_vfs::search::
             Ok(result) => result,
             Err(code) => return sink.fail(code),
         };
-        let Some(o) = result.as_object() else { return sink.fail("bad_answer".into()) };
-        let flag = |key: &str| o.get(key).and_then(|v| v.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false);
-        let found: Vec<Entry> = o
-            .get("entries")
-            .and_then(|e| e.as_array().cloned())
+        if !result.is_object() {
+            return sink.fail("bad_answer".into());
+        }
+        let flag = |key: &str| result[key].boolean_or_null().unwrap_or(false);
+        let found: Vec<Entry> = result["entries"]
+            .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|e| {
-                        let e = e.as_object()?;
-                        let path = field(e, "path");
-                        let name = Some(field(e, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| name_of_there(&path));
+                        let path = text(&e["path"]);
+                        let name = Some(text(&e["name"])).filter(|n| !n.is_empty()).unwrap_or_else(|| name_of_there(&path));
                         (!path.is_empty()).then(|| entry_of(&id, &path, name, e))
                     })
                     .collect()
@@ -523,8 +500,9 @@ fn name_of_there(there: &str) -> String {
     there.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(there).to_string()
 }
 
-fn params(build: impl FnOnce(&mut JsonObjectBuilder)) -> JsonObject {
-    build_json_object(build)
+/// A primitive's content (none: empty).
+fn text(e: &JsonElement) -> String {
+    e.content_or_null().unwrap_or_default()
 }
 
 // ---------- files ----------
@@ -553,16 +531,12 @@ pub fn read_into(path: &Path, local: &Path, on_bytes: &dyn Fn(u64, u64), stop: &
 /// One `files.read` piece of a device's file at `offset`: the file's size and the piece's bytes.
 #[cfg(target_os = "android")]
 fn read_piece(id: &str, there: &str, offset: u64) -> Result<(u64, Vec<u8>), Error> {
-    let result = request("files.read", params(|o| {
-        o.put("device", id);
-        o.put("path", there);
-        o.put("offset", offset as i64);
-        o.put("length", READ_PIECE);
-    }))?;
-    let o = result.as_object().ok_or_else(|| "bad_answer".to_string())?;
-    let size = o.get("size").and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0).max(0) as u64;
-    let data = o.get("data").and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default();
-    Ok((size, base64(&data).ok_or_else(|| "bad_answer".to_string())?))
+    let result = request("files.read", json_of!({ "device": id, "path": there, "offset": offset, "length": READ_PIECE }))?;
+    if !result.is_object() {
+        return Err("bad_answer".into());
+    }
+    let size = result["size"].long_or_null().unwrap_or(0).max(0) as u64;
+    Ok((size, base64(&text(&result["data"])).ok_or_else(|| "bad_answer".to_string())?))
 }
 
 /// A small picture (`size` on its longer side at most) of the picture at `path` on its device, made there by Konrul
@@ -574,15 +548,11 @@ pub fn thumb(path: &Path, size: i32, media: bool) -> Result<Vec<u8>, Error> {
     if media && (!media_thumbs() || silent()) {
         return Err("unknown_method".into());
     }
-    let result = request("files.thumb", params(|o| {
-        o.put("device", id.as_str());
-        o.put("path", there.as_str());
-        o.put("size", size.clamp(32, 1024));
-    }));
+    let result = request("files.thumb", json_of!({ "device": &id, "path": there, "size": size.clamp(32, 1024) }));
     if media && matches!(&result, Err(code) if code == "timeout") {
         SILENT.lock().unwrap_or_else(|e| e.into_inner()).push(id.clone());
     }
-    let image = result?.as_object().map(|o| field(o, "image")).unwrap_or_default();
+    let image = text(&result?["image"]);
     if image.is_empty() {
         return Err("no_thumb".into());
     }
@@ -658,50 +628,34 @@ pub struct Transfer {
 
 /// Transfer `id`'s row, while Konrul lists it.
 pub fn transfer(id: &str) -> Result<Option<Transfer>, Error> {
-    let rows = request("transfers", params(|_| {}))?;
-    let rows = rows.as_array().cloned().unwrap_or_default();
-    Ok(rows.iter().filter_map(|r| r.as_object().cloned()).find(|r| field(r, "id") == id).map(|r| {
-        let number = |key: &str| r.get(key).and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0).max(0) as u64;
+    let rows = request("transfers", json_of!({}))?;
+    let Some(rows) = rows.as_array() else { return Ok(None) };
+    Ok(rows.iter().find(|r| text(&r["id"]) == id).map(|r| {
+        let number = |key: &str| r[key].long_or_null().unwrap_or(0).max(0) as u64;
         Transfer {
             files_done: number("files_done"),
             files_total: number("files_total"),
             bytes_done: number("bytes_done"),
             bytes_total: number("bytes_total"),
-            name: field(&r, "name"),
-            state: field(&r, "state"),
-            error: field(&r, "error"),
+            name: text(&r["name"]),
+            state: text(&r["state"]),
+            error: text(&r["error"]),
         }
     }))
-}
-
-fn field(o: &JsonObject, key: &str) -> String {
-    o.get(key).and_then(|v| v.as_primitive().map(|p| p.content())).unwrap_or_default()
-}
-
-fn paths_of(paths: &[String]) -> JsonArray {
-    build_json_array(|a| {
-        for p in paths {
-            a.add(p.as_str());
-        }
-    })
 }
 
 /// A device's files fetched into `dest` (a folder here) by Konrul: the transfer's id, and what tells where they
 /// went once it ends.
 pub fn get(id: &str, paths: &[String], dest: &Path) -> Result<(String, Got), Error> {
     let id_of = next_id();
-    let line = line_of(id_of, "files.get", params(|o| {
-        o.put("device", id);
-        o.put("paths", paths_of(paths));
-        o.put("dest", dest.to_string_lossy().as_ref());
-    }));
+    let line = line_of(id_of, "files.get", json_of!({ "device": id, "paths": paths, "dest": dest.to_string_lossy() }));
     // (on a computer Konrul tells `files.got` only on the connection that asked: kept open for it)
     #[cfg(not(target_os = "android"))]
     let (answer, connection) = exchange(&line)?;
     #[cfg(target_os = "android")]
     let answer = send(&line)?;
     let result = result_of(&answer, id_of)?;
-    let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
+    let transfer = text(&result["transfer_id"]);
     let got = Got { transfer: transfer.clone(), event: "files.got", paths: Arc::new(Mutex::new(None)) };
     #[cfg(not(target_os = "android"))]
     got.listen(connection);
@@ -716,18 +670,14 @@ pub fn relay(from: &str, paths: &[String], to: &str, dir: &str, moved: bool) -> 
         return Err("unknown_method".into());
     }
     let id_of = next_id();
-    let line = line_of(id_of, if moved { "files.move" } else { "files.copy" }, params(|o| {
-        o.put("device", from);
-        o.put("paths", paths_of(paths));
-        o.put("to", to);
-        o.put("dir", dir);
-    }));
+    let method = if moved { "files.move" } else { "files.copy" };
+    let line = line_of(id_of, method, json_of!({ "device": from, "paths": paths, "to": to, "dir": dir }));
     #[cfg(not(target_os = "android"))]
     let (answer, connection) = exchange(&line)?;
     #[cfg(target_os = "android")]
     let answer = send(&line)?;
     let result = result_of(&answer, id_of)?;
-    let transfer = result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default();
+    let transfer = text(&result["transfer_id"]);
     let got = Got { transfer: transfer.clone(), event: "files.copied", paths: Arc::new(Mutex::new(None)) };
     #[cfg(not(target_os = "android"))]
     got.listen(connection);
@@ -736,9 +686,8 @@ pub fn relay(from: &str, paths: &[String], to: &str, dir: &str, moved: bool) -> 
 
 /// What this device's Konrul can be asked (`status`' `features`).
 fn features() -> Result<Vec<String>, Error> {
-    let result = request("status", params(|_| {}))?;
-    let features = result.as_object().and_then(|o| o.get("features").and_then(|f| f.as_array().cloned()));
-    Ok(features.unwrap_or_default().iter().filter_map(|f| f.as_primitive().map(|p| p.content())).collect())
+    let result = request("status", json_of!({}))?;
+    Ok(result["features"].as_array().map(|a| a.iter().filter_map(|f| f.content_or_null()).collect()).unwrap_or_default())
 }
 
 /// Where a download's files went, as Konrul's `files.got` tells (a name taken gets " (2)"; on a phone without all
@@ -793,10 +742,7 @@ impl Got {
             #[cfg(target_os = "android")]
             {
                 let left = until.saturating_duration_since(Instant::now()).as_millis() as i64;
-                let events = request("events", params(|o| {
-                    o.put("wait_ms", left.max(1));
-                }))
-                .ok()?;
+                let events = request("events", json_of!({ "wait_ms": left.max(1) })).ok()?;
                 let found = events.as_array().and_then(|a| a.iter().find_map(|e| got_in(e, self.event, &self.transfer)));
                 if found.is_some() {
                     return found;
@@ -819,12 +765,10 @@ fn got_of(line: &str, name: &str, id: &str) -> Option<Vec<String>> {
 
 /// The paths of a `files.got` (`name`) event of transfer `id`, if it is one.
 fn got_in(event: &JsonElement, name: &str, id: &str) -> Option<Vec<String>> {
-    let o = event.as_object()?;
-    if field(o, "event") != name || field(o, "transfer_id") != id {
+    if text(&event["event"]) != name || text(&event["transfer_id"]) != id {
         return None;
     }
-    let paths = o.get("paths")?.as_array()?.iter().filter_map(|p| p.as_primitive().map(|p| p.content())).collect();
-    Some(paths)
+    Some(event["paths"].as_array()?.iter().filter_map(|p| p.content_or_null()).collect())
 }
 
 /// How long `files.got` (`files.copied`) is waited for once its transfer is done (Konrul tells it just after).
@@ -833,38 +777,23 @@ const GOT_WAIT: Duration = Duration::from_secs(3);
 /// Files here sent into `dir` on device `id` by Konrul: the transfer's id.
 pub fn upload(id: &str, paths: &[PathBuf], dir: &str) -> Result<String, Error> {
     let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let result = request("files.upload", params(|o| {
-        o.put("device", id);
-        o.put("paths", paths_of(&paths));
-        o.put("dir", dir);
-    }))?;
-    Ok(result.as_object().map(|o| field(o, "transfer_id")).unwrap_or_default())
+    let result = request("files.upload", json_of!({ "device": id, "paths": paths, "dir": dir }))?;
+    Ok(text(&result["transfer_id"]))
 }
 
 /// A device's files copied (`moved`: moved) into `dir` on it.
 pub fn copy_there(id: &str, paths: &[String], dir: &str, moved: bool) -> Result<(), Error> {
-    request(if moved { "files.move" } else { "files.copy" }, params(|o| {
-        o.put("device", id);
-        o.put("paths", paths_of(paths));
-        o.put("dir", dir);
-    }))
-    .map(|_| ())
+    request(if moved { "files.move" } else { "files.copy" }, json_of!({ "device": id, "paths": paths, "dir": dir })).map(|_| ())
 }
 
 /// A device's files deleted.
 pub fn delete(id: &str, paths: &[String]) -> Result<(), Error> {
-    request("files.delete", params(|o| {
-        o.put("device", id);
-        o.put("paths", paths_of(paths));
-    }))
-    .map(|_| ())
+    request("files.delete", json_of!({ "device": id, "paths": paths })).map(|_| ())
 }
 
 /// A transfer stopped.
 pub fn cancel(transfer_id: &str) {
-    let _ = request("cancel", params(|o| {
-        o.put("transfer_id", transfer_id);
-    }));
+    let _ = request("cancel", json_of!({ "transfer_id": transfer_id }));
 }
 
 // ---------- operations ----------
