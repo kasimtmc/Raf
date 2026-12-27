@@ -39,8 +39,10 @@ cargo run -p raf                        # the desktop
 cd android && ./gradlew assembleDebug   # the phone's APK (app/build/outputs/apk/debug/)
 ```
 
-A release APK is signed with Konrul's key, as the plyGround apps are: `RAF_KEYSTORE`, `RAF_KEYSTORE_PASSWORD`,
-`RAF_KEY_ALIAS` and `RAF_KEY_PASSWORD` for `./gradlew assembleRelease`.
+Debug and release APKs alike are signed with Konrul's key, as the plyGround apps are: from `RAF_KEYSTORE`,
+`RAF_KEYSTORE_PASSWORD`, `RAF_KEY_ALIAS` and `RAF_KEY_PASSWORD`, or else from `~/.android-keys/plyground.properties`
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without either a release APK is unsigned and a debug one
+takes Android's debug key.
 
 ## License
 

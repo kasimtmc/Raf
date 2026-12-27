@@ -39,8 +39,10 @@ cargo run -p raf                        # masaüstü
 cd android && ./gradlew assembleDebug   # telefonun APK'sı (app/build/outputs/apk/debug/)
 ```
 
-Yayın APK'sı, plyGround uygulamaları gibi Konrul'un anahtarıyla imzalanır: `./gradlew assembleRelease` için
-`RAF_KEYSTORE`, `RAF_KEYSTORE_PASSWORD`, `RAF_KEY_ALIAS` ve `RAF_KEY_PASSWORD`.
+Hata ayıklama ve yayın APK'ları, plyGround uygulamaları gibi Konrul'un anahtarıyla imzalanır: `RAF_KEYSTORE`,
+`RAF_KEYSTORE_PASSWORD`, `RAF_KEY_ALIAS` ve `RAF_KEY_PASSWORD`'den, bunlar yoksa `~/.android-keys/plyground.properties`
+dosyasından (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). İkisi de yoksa yayın APK'sı imzasız çıkar,
+hata ayıklama APK'sı Android'in hata ayıklama anahtarını alır.
 
 ## Lisans
 

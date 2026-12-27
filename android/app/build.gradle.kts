@@ -1,3 +1,4 @@
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -41,21 +42,35 @@ android {
         }
     }
 
-    // The release signed with Konrul's key, as the plyGround apps are (Konrul's API permission is granted by
-    // signature): RAF_KEYSTORE (the .jks), RAF_KEYSTORE_PASSWORD, RAF_KEY_ALIAS, RAF_KEY_PASSWORD (the keystore's
-    // password if unset). Without them the release APK is unsigned.
-    val keystore = System.getenv("RAF_KEYSTORE")?.takeIf(String::isNotEmpty)?.let(::File)
+    // Signing, debug and release alike, with Konrul's key, which all of plyGround's apps share (a signature permission,
+    // com.plyg.permission.AIRLINK_API, joins them): from the environment (CI secrets) RAF_KEYSTORE (the .jks file),
+    // RAF_KEYSTORE_PASSWORD, RAF_KEY_ALIAS, RAF_KEY_PASSWORD; or else on this computer from
+    // ~/.android-keys/plyground.properties (storeFile, storePassword, keyAlias, keyPassword; never in a repository).
+    // Without either a release build is unsigned and a debug one takes Android's debug key.
+    val local = Properties().apply {
+        File(System.getProperty("user.home"), ".android-keys/plyground.properties").takeIf { it.isFile }
+            ?.inputStream()?.use { load(it) }
+    }
+    fun key(env: String, prop: String): String? =
+        System.getenv(env)?.takeIf { it.isNotEmpty() } ?: local.getProperty(prop)?.takeIf { it.isNotEmpty() }
+    val keystore = key("RAF_KEYSTORE", "storeFile")
+        ?.let { File(it.replaceFirst(Regex("^~"), System.getProperty("user.home"))) }?.takeIf { it.isFile }
+    val keystorePassword = key("RAF_KEYSTORE_PASSWORD", "storePassword")
     signingConfigs {
-        if (keystore != null) create("release") {
+        if (keystore != null && keystorePassword != null) create("konrul") {
             storeFile = keystore
-            storePassword = System.getenv("RAF_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("RAF_KEY_ALIAS")
-            keyPassword = System.getenv("RAF_KEY_PASSWORD") ?: System.getenv("RAF_KEYSTORE_PASSWORD")
+            storePassword = keystorePassword
+            keyAlias = key("RAF_KEY_ALIAS", "keyAlias")
+            keyPassword = key("RAF_KEY_PASSWORD", "keyPassword") ?: keystorePassword
         }
     }
+    val konrulKey = signingConfigs.findByName("konrul")
     buildTypes {
+        debug {
+            if (konrulKey != null) signingConfig = konrulKey
+        }
         release {
-            if (keystore != null) signingConfig = signingConfigs.getByName("release")
+            if (konrulKey != null) signingConfig = konrulKey
         }
     }
 
