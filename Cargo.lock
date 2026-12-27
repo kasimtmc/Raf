@@ -498,7 +498,7 @@ checksum = "4754a1731458af0443709c9667302793d3f63cc90ec4ba4c8259f2b9515478e5"
 [[package]]
 name = "kompoz"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-animation-graphics",
@@ -548,7 +548,7 @@ dependencies = [
 [[package]]
 name = "kompoz-animation"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-graphics",
@@ -560,7 +560,7 @@ dependencies = [
 [[package]]
 name = "kompoz-animation-graphics"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-graphics",
@@ -572,12 +572,12 @@ dependencies = [
 [[package]]
 name = "kompoz-api-index"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 
 [[package]]
 name = "kompoz-audio"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-platform-sys",
  "kompoz-runtime",
@@ -588,7 +588,7 @@ dependencies = [
 [[package]]
 name = "kompoz-audio-player"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-media-engine",
  "kompoz-runtime",
@@ -597,7 +597,7 @@ dependencies = [
 [[package]]
 name = "kompoz-audio-tags"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-runtime",
  "miniz_oxide 0.9.1",
@@ -606,7 +606,7 @@ dependencies = [
 [[package]]
 name = "kompoz-broadcast"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-lifecycle",
  "kompoz-platform-sys",
@@ -617,7 +617,7 @@ dependencies = [
 [[package]]
 name = "kompoz-coil"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-foundation",
@@ -629,7 +629,7 @@ dependencies = [
 [[package]]
 name = "kompoz-coroutines"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-runtime",
  "parking_lot",
@@ -638,12 +638,12 @@ dependencies = [
 [[package]]
 name = "kompoz-cpus"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 
 [[package]]
 name = "kompoz-datastore"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-platform-sys",
@@ -654,7 +654,7 @@ dependencies = [
 [[package]]
 name = "kompoz-file-icons"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-material-icons-core",
  "kompoz-material-icons-extended",
@@ -665,7 +665,7 @@ dependencies = [
 [[package]]
 name = "kompoz-filekit"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "block2",
  "kompoz-coroutines",
@@ -684,7 +684,7 @@ dependencies = [
 [[package]]
 name = "kompoz-foundation"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -697,7 +697,7 @@ dependencies = [
 [[package]]
 name = "kompoz-gpu"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "ash",
  "block2",
@@ -722,7 +722,7 @@ dependencies = [
 [[package]]
 name = "kompoz-graphics"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-cpus",
  "kompoz-runtime",
@@ -732,7 +732,7 @@ dependencies = [
 [[package]]
 name = "kompoz-json"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-runtime",
 ]
@@ -740,7 +740,7 @@ dependencies = [
 [[package]]
 name = "kompoz-kotlin"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-api-index",
  "proc-macro2",
@@ -752,7 +752,7 @@ dependencies = [
 [[package]]
 name = "kompoz-kotlin-macro"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-kotlin",
  "proc-macro-crate",
@@ -764,7 +764,7 @@ dependencies = [
 [[package]]
 name = "kompoz-lifecycle"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-graphics",
@@ -774,7 +774,7 @@ dependencies = [
 [[package]]
 name = "kompoz-macros"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-api-index",
  "proc-macro-crate",
@@ -786,7 +786,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material-icons-core"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-graphics",
  "kompoz-runtime",
@@ -795,7 +795,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material-icons-extended"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-material-icons-core",
 ]
@@ -803,7 +803,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material-ripple"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -816,7 +816,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material3"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -840,7 +840,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material3-adaptive"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -854,7 +854,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material3-adaptive-navigation-suite"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -870,7 +870,7 @@ dependencies = [
 [[package]]
 name = "kompoz-material3-ripple"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -884,7 +884,7 @@ dependencies = [
 [[package]]
 name = "kompoz-media"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "block2",
  "dispatch2",
@@ -911,7 +911,7 @@ dependencies = [
 [[package]]
 name = "kompoz-media-codec"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-cpus",
  "kompoz-platform-sys",
@@ -923,7 +923,7 @@ dependencies = [
 [[package]]
 name = "kompoz-media-effect"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-graphics",
  "kompoz-runtime",
@@ -935,12 +935,13 @@ dependencies = [
 [[package]]
 name = "kompoz-media-engine"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-filekit",
  "kompoz-graphics",
  "kompoz-media-codec",
+ "kompoz-platform-sys",
  "kompoz-runtime",
  "kompoz-video",
  "parking_lot",
@@ -949,7 +950,7 @@ dependencies = [
 [[package]]
 name = "kompoz-media-player"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-filekit",
@@ -967,7 +968,7 @@ dependencies = [
 [[package]]
 name = "kompoz-media-transformer"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-cpus",
@@ -983,12 +984,12 @@ dependencies = [
 [[package]]
 name = "kompoz-mime"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 
 [[package]]
 name = "kompoz-navigationevent"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-runtime",
@@ -997,7 +998,7 @@ dependencies = [
 [[package]]
 name = "kompoz-pdf"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-foundation",
@@ -1010,7 +1011,7 @@ dependencies = [
 [[package]]
 name = "kompoz-platform"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1038,7 +1039,7 @@ dependencies = [
 [[package]]
 name = "kompoz-platform-sys"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "cc",
  "dispatch2",
@@ -1052,7 +1053,7 @@ dependencies = [
 [[package]]
 name = "kompoz-resources"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-graphics",
@@ -1066,7 +1067,7 @@ dependencies = [
 [[package]]
 name = "kompoz-runtime"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -1083,7 +1084,7 @@ dependencies = [
 [[package]]
 name = "kompoz-scaling"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-animation",
  "kompoz-coroutines",
@@ -1101,7 +1102,7 @@ dependencies = [
 [[package]]
 name = "kompoz-single-instance"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-platform-sys",
  "kompoz-ui",
@@ -1112,7 +1113,7 @@ dependencies = [
 [[package]]
 name = "kompoz-storage-volumes"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "block2",
  "kompoz-coroutines",
@@ -1127,7 +1128,7 @@ dependencies = [
 [[package]]
 name = "kompoz-text"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "fontique",
  "harfrust",
@@ -1147,12 +1148,12 @@ dependencies = [
 [[package]]
 name = "kompoz-thread"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 
 [[package]]
 name = "kompoz-ui"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "icu_decimal",
  "icu_locale_core",
@@ -1169,7 +1170,7 @@ dependencies = [
 [[package]]
 name = "kompoz-video"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-gpu",
  "kompoz-graphics",
@@ -1180,7 +1181,7 @@ dependencies = [
 [[package]]
 name = "kompoz-wallpaper-color-scheme"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-coroutines",
  "kompoz-graphics",
@@ -1195,7 +1196,7 @@ dependencies = [
 [[package]]
 name = "kompoz-web"
 version = "0.4.0"
-source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#43ae4ec69827e65770537617ab42d40989e32cc7"
+source = "git+file:///mnt/Data/Projects/KompozR?branch=stage20#5482873406d02d3dc941df60032b4fb1f5001aaf"
 dependencies = [
  "kompoz-runtime",
 ]

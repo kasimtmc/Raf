@@ -316,6 +316,8 @@ mod tests {
         assert_eq!(thumb_of(&file("çizim.svg")), Thumb::None);
         assert_eq!(thumb_of(&file("tatil.mp4")), Thumb::Video);
         assert_eq!(thumb_of(&file("şarkı.flac")), Thumb::Cover);
+        assert_eq!(thumb_of(&file("Sinfonia #20.flac")), Thumb::Cover);
+        assert_eq!(thumb_of(&file("ne?.pdf")), Thumb::Pdf);
         assert_eq!(thumb_of(&file("kılavuz.pdf")), Thumb::Pdf);
         assert_eq!(thumb_of(&file("notlar.txt")), Thumb::None);
         let remote = |name: &str| Entry { path: crate::konrul::device_path("d").join(name), ..file(name) };
