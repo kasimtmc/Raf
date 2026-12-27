@@ -48,6 +48,7 @@
     <string name="konrul_not_allowed">Konrul, Raf'ın bağlanmasına izin vermiyor.</string>
     <string name="konrul_elsewhere">Konrul dosyaları kendi klasörüne bıraktı: %1$s (o telefonda Konrul'a tüm dosyalara erişim izni verilirse istenen klasöre koyar).</string>
     <string name="konrul_too_big">Konrul'un cevabı telefonun taşıyabileceğinden büyük.</string>
+    <string name="konrul_old">Bu bilgisayarın Konrul'u bunu henüz bilmiyor; Konrul güncellenince olur.</string>
     <string name="konrul_two_devices">Bir cihazdan başka bir cihaza doğrudan kopyalanamıyor.</string>
     <string name="settings_language">Dil</string>
     <string name="settings_language_text">Raf'ın dili</string>

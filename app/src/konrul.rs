@@ -378,20 +378,95 @@ fn entries_of(id: &str, o: &JsonObject) -> Vec<Entry> {
         .filter_map(|e| {
             let e = e.as_object()?;
             let name = e.get("name")?.as_primitive()?.content();
-            let dir = e.get("dir").and_then(|d| d.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false);
-            let number = |key: &str| e.get(key).and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0);
-            let mtime = number("mtime");
-            Some(Entry {
-                path: path_of(id, &child_of(&listed, &name)),
-                kind: if dir { Kind::Dir } else { Kind::File },
-                size: number("size").max(0) as u64,
-                modified: (mtime > 0).then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(mtime as u64)),
-                created: None,
-                hidden: name.starts_with('.'),
-                name,
-            })
+            Some(entry_of(id, &child_of(&listed, &name), name, e))
         })
         .collect()
+}
+
+/// An entry as Konrul tells it (`{name, dir, size, mtime}`), at `there` on device `id`.
+fn entry_of(id: &str, there: &str, name: String, e: &JsonObject) -> Entry {
+    let dir = e.get("dir").and_then(|d| d.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false);
+    let number = |key: &str| e.get(key).and_then(|v| v.as_primitive().and_then(|p| p.long_or_null())).unwrap_or(0);
+    let mtime = number("mtime");
+    Entry {
+        path: path_of(id, there),
+        kind: if dir { Kind::Dir } else { Kind::File },
+        size: number("size").max(0) as u64,
+        modified: (mtime > 0).then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(mtime as u64)),
+        created: None,
+        hidden: name.starts_with('.'),
+        name,
+    }
+}
+
+/// How many found entries one `files.search` asks for (Konrul gives a phone's apps 1000 at most).
+const SEARCH_PAGE: i64 = 1000;
+
+/// How often a running `files.search` is asked what it found since.
+const SEARCH_EVERY: Duration = Duration::from_millis(300);
+
+/// Looks under the device folder `folder` for `query` (hidden entries too with `hidden`) by Konrul on that device
+/// (`files.search`), what it finds put in `sink` as it comes, until it is done or no one reads it any more (then
+/// told to stop there).
+pub fn search(folder: &Path, query: &str, hidden: bool, sink: &raf_vfs::search::Sink) {
+    let Some((id, there)) = split(folder) else {
+        return sink.fail("bad_request".into());
+    };
+    let ask = |offset: i64, cancel: bool| {
+        request("files.search", params(|o| {
+            o.put("device", id.as_str());
+            o.put("path", there.as_str());
+            o.put("query", query);
+            o.put("hidden", hidden);
+            o.put("offset", offset);
+            o.put("limit", SEARCH_PAGE);
+            if cancel {
+                o.put("cancel", true);
+            }
+        }))
+    };
+    let mut offset = 0i64;
+    loop {
+        if sink.stopped() {
+            let _ = ask(offset, true);
+            return;
+        }
+        let result = match ask(offset, false) {
+            Ok(result) => result,
+            Err(code) => return sink.fail(code),
+        };
+        let Some(o) = result.as_object() else { return sink.fail("bad_answer".into()) };
+        let flag = |key: &str| o.get(key).and_then(|v| v.as_primitive().and_then(|p| p.boolean_or_null())).unwrap_or(false);
+        let found: Vec<Entry> = o
+            .get("entries")
+            .and_then(|e| e.as_array().cloned())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| {
+                        let e = e.as_object()?;
+                        let path = field(e, "path");
+                        let name = Some(field(e, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| name_of_there(&path));
+                        (!path.is_empty()).then(|| entry_of(&id, &path, name, e))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let came = found.len() as i64;
+        offset += came;
+        sink.add(found);
+        // (all it found read: done there, or nothing new yet)
+        if came == 0 {
+            if flag("done") {
+                return sink.end(flag("cut"));
+            }
+            std::thread::sleep(SEARCH_EVERY);
+        }
+    }
+}
+
+/// The last piece of a device's own path (`/a/b` or `C:\a\b`).
+fn name_of_there(there: &str) -> String {
+    there.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(there).to_string()
 }
 
 fn params(build: impl FnOnce(&mut JsonObjectBuilder)) -> JsonObject {
@@ -424,6 +499,20 @@ pub fn read_into(path: &Path, local: &Path, on_bytes: &dyn Fn(u64, u64)) -> Resu
             return Ok(());
         }
     }
+}
+
+/// A small picture of the picture at `path` on its device, made there by Konrul (`files.thumb`): its file's bytes.
+pub fn thumb(path: &Path) -> Result<Vec<u8>, Error> {
+    let (id, there) = split(path).ok_or_else(|| "bad_request".to_string())?;
+    let result = request("files.thumb", params(|o| {
+        o.put("device", id.as_str());
+        o.put("path", there.as_str());
+    }))?;
+    let image = result.as_object().map(|o| field(o, "image")).unwrap_or_default();
+    if image.is_empty() {
+        return Err("no_thumb".into());
+    }
+    base64(&image).ok_or_else(|| "bad_answer".into())
 }
 
 /// How much of a file one `files.read` asks for (bytes): half of Konrul's most, as its answer (base64, then a Java
@@ -818,6 +907,13 @@ mod tests {
         assert_eq!(got_of(line, "t1"), Some(vec!["/home/k/a.txt".to_string(), "/home/k/b (2).txt".to_string()]));
         assert_eq!(got_of(line, "t2"), None);
         assert_eq!(got_of(r#"{"id":1,"result":{}}"#, "t1"), None);
+    }
+
+    #[test]
+    fn a_device_path_is_named_by_its_last_piece() {
+        assert_eq!(name_of_there("/storage/emulated/0/DCIM/a.jpg"), "a.jpg");
+        assert_eq!(name_of_there("C:\\Users\\k\\b.txt"), "b.txt");
+        assert_eq!(name_of_there("/home/k/dir/"), "dir");
     }
 
     #[test]

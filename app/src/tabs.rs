@@ -182,9 +182,9 @@ impl Tab {
         if let Some(search) = self.search.take() {
             // (what was found and is still there stays shown until the search finds it again)
             let mut found = search.found.clone();
-            found.entries.retain(|e| std::fs::symlink_metadata(&e.path).is_ok());
+            found.entries.retain(|e| crate::konrul::is_remote(&e.path) || std::fs::symlink_metadata(&e.path).is_ok());
             found.done = false;
-            let running = raf_vfs::search::Search::start(self.path().to_path_buf(), &search.query, search.hidden);
+            let running = start_search(self.path(), &search.query, search.hidden);
             self.search = Some(TabSearch { found, running, ..search });
         }
         if self.entries.is_ok() {
@@ -212,8 +212,8 @@ impl Tab {
             self.search = None;
             return;
         }
-        let running = raf_vfs::search::Search::start(self.path().to_path_buf(), query, hidden);
-        let found = raf_vfs::search::Found { entries: Vec::new(), done: false, cut: false };
+        let running = start_search(self.path(), query, hidden);
+        let found = raf_vfs::search::Found::new();
         self.search = Some(TabSearch { query: query.to_string(), hidden, running, found });
     }
 
@@ -231,6 +231,15 @@ impl Tab {
             _ => false,
         }
     }
+}
+
+/// A search under `folder`: by Konrul on its device for a device's folder, else here.
+fn start_search(folder: &std::path::Path, query: &str, hidden: bool) -> raf_vfs::search::Search {
+    if crate::konrul::is_remote(folder) {
+        let (folder, query) = (folder.to_path_buf(), query.to_string());
+        return raf_vfs::search::Search::run(move |sink| crate::konrul::search(&folder, &query, hidden, &sink));
+    }
+    raf_vfs::search::Search::start(folder.to_path_buf(), query, hidden)
 }
 
 /// How the tabs show a folder.

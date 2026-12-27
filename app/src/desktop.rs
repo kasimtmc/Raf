@@ -105,6 +105,7 @@ pub(crate) fn konrul_message(code: &str) -> String {
         "not_found" | "read_failed" => string_resource(Res::string::konrul_not_found()),
         "timeout" => string_resource(Res::string::konrul_timeout()),
         "too_big" => string_resource(Res::string::konrul_too_big()),
+        "unknown_method" => string_resource(Res::string::konrul_old()),
         "two_devices" => string_resource(Res::string::konrul_two_devices()),
         "not_allowed" => string_resource(Res::string::konrul_not_allowed()),
         elsewhere if elsewhere.starts_with("elsewhere:") => {
@@ -610,6 +611,10 @@ pub fn Desktop(
                                 let descending = if sort.key == key { !sort.descending } else { false };
                                 set_view(show_hidden, Sort { key, descending, ..sort });
                             }) as Rc<dyn Fn(SortKey)>));
+                        }
+                        if let Some(code) = &found.failed {
+                            Note(konrul_message(code));
+                            return;
                         }
                         if !found.done {
                             IndeterminateLinearProgressIndicator(modifier = Modifier.fill_max_width().height(2.dp()));

@@ -30,6 +30,8 @@ pub enum Thumb {
     Cover,
     /// A PDF: its first page.
     Pdf,
+    /// A picture on a device of Konrul's: the small one Konrul makes there.
+    Remote,
     /// None: its icon.
     None,
 }
@@ -48,9 +50,13 @@ const PICTURES: [&str; 9] = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic",
 
 /// What picture `entry` can have.
 pub fn thumb_of(entry: &Entry) -> Thumb {
-    // (a device's file is read through Konrul, not by its path)
-    if entry.kind != Kind::File || crate::konrul::is_remote(&entry.path) {
+    if entry.kind != Kind::File {
         return Thumb::None;
+    }
+    // (a device's file is read through Konrul, not by its path: only a picture's, which Konrul makes small there)
+    if crate::konrul::is_remote(&entry.path) {
+        let picture = type_of(entry) == FileType::Image && entry.extension().is_some_and(|e| PICTURES.contains(&e.as_str()));
+        return if picture { Thumb::Remote } else { Thumb::None };
     }
     match type_of(entry) {
         FileType::Image if entry.extension().is_some_and(|e| PICTURES.contains(&e.as_str())) => Thumb::Picture,
@@ -226,10 +232,18 @@ pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
         with_background(move || disk()?.get(&name).map(|bytes| if bytes.is_empty() { None } else { decoded(&bytes, size) }))
             .await
     };
+    // (a device's picture Konrul couldn't be asked for now, offline or slow: not kept as none, so asked again)
+    let mut passing = false;
     let made = match on_disk {
         Some(made) => made,
         None => {
             let made = match thumb {
+                Thumb::Remote => {
+                    let answer = with_background(move || crate::konrul::thumb(&path)).await;
+                    passing = matches!(&answer, Err(code) if code != "no_thumb" && code != "not_a_picture");
+                    let bytes = answer.ok();
+                    with_background(move || decoded(&bytes?, size)).await
+                }
                 Thumb::Video => {
                     let uri = path.to_string_lossy().into_owned();
                     named_args!(kompoz::media_player::load_video_thumbnail(uri, 1000, max_size = size)).await
@@ -257,7 +271,7 @@ pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
             };
             // (a video none could be made of not kept as such: what decodes it is the system's, which may get it)
             let kept = made.clone();
-            if kept.is_some() || thumb != Thumb::Video {
+            if kept.is_some() || (thumb != Thumb::Video && !passing) {
                 with_background(move || {
                     if let Some(disk) = disk() {
                         disk.put(&name, &kept.as_ref().and_then(encoded).unwrap_or_default());
@@ -269,7 +283,9 @@ pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
         }
     };
     MAKING.set(MAKING.get() - 1);
-    keep(key, made.clone());
+    if !passing {
+        keep(key, made.clone());
+    }
     made
 }
 
@@ -289,6 +305,9 @@ mod tests {
         assert_eq!(thumb_of(&file("şarkı.flac")), Thumb::Cover);
         assert_eq!(thumb_of(&file("kılavuz.pdf")), Thumb::Pdf);
         assert_eq!(thumb_of(&file("notlar.txt")), Thumb::None);
+        let remote = |name: &str| Entry { path: crate::konrul::device_path("d").join(name), ..file(name) };
+        assert_eq!(thumb_of(&remote("deniz.jpg")), Thumb::Remote);
+        assert_eq!(thumb_of(&remote("tatil.mp4")), Thumb::None);
         let folder = Entry { kind: Kind::Dir, ..file("Belgeler") };
         assert_eq!(thumb_of(&folder), Thumb::None);
         assert_eq!(type_of(&folder), FileType::Folder);

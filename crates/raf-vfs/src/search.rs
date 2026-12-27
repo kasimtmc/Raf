@@ -16,6 +16,8 @@ struct Shared {
     found: Vec<Entry>,
     done: bool,
     stop: bool,
+    cut: bool,
+    failed: Option<String>,
 }
 
 /// A search running (or ended): it stops as it is dropped.
@@ -30,6 +32,61 @@ pub struct Found {
     pub done: bool,
     /// It stopped at [`LIMIT`]: there may be more.
     pub cut: bool,
+    /// Why it couldn't look (a search another one does, as a device's: its error's code).
+    pub failed: Option<String>,
+}
+
+impl Found {
+    /// Nothing found yet, still looking.
+    pub fn new() -> Found {
+        Found { entries: Vec::new(), done: false, cut: false, failed: None }
+    }
+}
+
+impl Default for Found {
+    fn default() -> Found {
+        Found::new()
+    }
+}
+
+/// Where a search done elsewhere (by another device) puts what it finds, read by the screen as [`Search::found`].
+pub struct Sink {
+    shared: Arc<Mutex<Shared>>,
+}
+
+impl Sink {
+    fn with<T>(&self, f: impl FnOnce(&mut Shared) -> T) -> T {
+        f(&mut self.shared.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// The search was dropped, or another one started: no one reads it any more.
+    pub fn stopped(&self) -> bool {
+        self.with(|s| s.stop)
+    }
+
+    /// More found (past [`LIMIT`] left out).
+    pub fn add(&self, mut entries: Vec<Entry>) {
+        self.with(|s| {
+            entries.truncate(LIMIT.saturating_sub(s.found.len()));
+            s.found.extend(entries);
+        });
+    }
+
+    /// It went through everything (`cut`: it stopped at its limit, there may be more).
+    pub fn end(&self, cut: bool) {
+        self.with(|s| {
+            s.done = true;
+            s.cut = cut;
+        });
+    }
+
+    /// It couldn't go on: `code` says why.
+    pub fn fail(&self, code: String) {
+        self.with(|s| {
+            s.done = true;
+            s.failed = Some(code);
+        });
+    }
 }
 
 impl Search {
@@ -43,10 +100,19 @@ impl Search {
         Search { shared }
     }
 
+    /// A search `work` does on a thread of its own, elsewhere than here (another device's), putting what it finds
+    /// in its [`Sink`] until it ends or is stopped.
+    pub fn run(work: impl FnOnce(Sink) + Send + 'static) -> Search {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let sink = Sink { shared: shared.clone() };
+        std::thread::spawn(move || work(sink));
+        Search { shared }
+    }
+
     /// What it found so far.
     pub fn found(&self) -> Found {
         let s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        Found { entries: s.found.clone(), done: s.done, cut: s.found.len() >= LIMIT }
+        Found { entries: s.found.clone(), done: s.done, cut: s.cut || s.found.len() >= LIMIT, failed: s.failed.clone() }
     }
 }
 

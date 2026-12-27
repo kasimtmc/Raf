@@ -52,6 +52,7 @@
     <string name="konrul_not_allowed">Konrul doesn't let Raf connect.</string>
     <string name="konrul_elsewhere">Konrul left the files in its own folder: %1$s (with all files access on that phone it puts them where asked).</string>
     <string name="konrul_too_big">Konrul's answer is bigger than the phone can carry.</string>
+    <string name="konrul_old">This computer's Konrul doesn't know this yet; it will once Konrul is updated.</string>
     <string name="konrul_two_devices">Files can't be copied straight from one device to another.</string>
     <string name="details_panel">Details panel</string>
     <string name="info_title">Information</string>
