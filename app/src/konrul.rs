@@ -551,18 +551,47 @@ fn read_piece(id: &str, there: &str, offset: u64) -> Result<(u64, Vec<u8>), Erro
 #[cfg(target_os = "android")]
 const READERS: usize = 4;
 
-/// A small picture of the picture at `path` on its device, made there by Konrul (`files.thumb`): its file's bytes.
-pub fn thumb(path: &Path) -> Result<Vec<u8>, Error> {
+/// A small picture (`size` on its longer side at most) of the picture at `path` on its device, made there by Konrul
+/// (`files.thumb`): its file's bytes. Of a video (`media`), its frame about a second in, of a song its cover: asked
+/// only of a Konrul here that knows them, and not again of a device that didn't answer one (too old for it).
+pub fn thumb(path: &Path, size: i32, media: bool) -> Result<Vec<u8>, Error> {
     let (id, there) = split(path).ok_or_else(|| "bad_request".to_string())?;
+    let silent = || SILENT.lock().unwrap_or_else(|e| e.into_inner()).contains(&id);
+    if media && (!media_thumbs() || silent()) {
+        return Err("unknown_method".into());
+    }
     let result = request("files.thumb", params(|o| {
         o.put("device", id.as_str());
         o.put("path", there.as_str());
-    }))?;
-    let image = result.as_object().map(|o| field(o, "image")).unwrap_or_default();
+        o.put("size", size.clamp(32, 1024));
+    }));
+    if media && matches!(&result, Err(code) if code == "timeout") {
+        SILENT.lock().unwrap_or_else(|e| e.into_inner()).push(id.clone());
+    }
+    let image = result?.as_object().map(|o| field(o, "image")).unwrap_or_default();
     if image.is_empty() {
         return Err("no_thumb".into());
     }
     base64(&image).ok_or_else(|| "bad_answer".into())
+}
+
+/// The devices that didn't answer a video's or a song's `files.thumb` (their Konrul too old for it), not asked again
+/// while Raf runs.
+static SILENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether the Konrul here knows videos' and songs' `files.thumb` (`files.thumb.media`), as last asked (again after
+/// a minute: it may have been updated).
+fn media_thumbs() -> bool {
+    static KNOWN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, knows)) = *known
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return knows;
+    }
+    let knows = features().is_ok_and(|f| f.iter().any(|f| f == "files.thumb.media"));
+    *known = Some((Instant::now(), knows));
+    knows
 }
 
 #[cfg(target_os = "android")]

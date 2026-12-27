@@ -48,15 +48,27 @@ pub fn type_of(entry: &Entry) -> FileType {
 /// The pictures the platform's image loader reads (a vector picture, SVG, is drawn as its icon).
 const PICTURES: [&str; 9] = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"];
 
+/// The videos and songs whose picture Konrul makes on their device (`files.thumb`'s).
+const REMOTE_MEDIA: [&str; 28] = [
+    "mp4", "mkv", "webm", "mov", "avi", "m4v", "3gp", "wmv", "flv", "ts", "mts", "m2ts", "mpg", "mpeg", // videos
+    "mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "wma", "alac", "aiff", "aif", "ape", "wv", // songs
+];
+
+/// Whether a device's file is a video or a song Konrul makes a picture of.
+pub fn is_remote_media(entry: &Entry) -> bool {
+    matches!(type_of(entry), FileType::Video | FileType::Audio) && entry.extension().is_some_and(|e| REMOTE_MEDIA.contains(&e.as_str()))
+}
+
 /// What picture `entry` can have.
 pub fn thumb_of(entry: &Entry) -> Thumb {
     if entry.kind != Kind::File {
         return Thumb::None;
     }
-    // (a device's file is read through Konrul, not by its path: only a picture's, which Konrul makes small there)
+    // (a device's file is read through Konrul, not by its path: a picture's, a video's frame and a song's cover,
+    // which Konrul makes small there)
     if crate::konrul::is_remote(&entry.path) {
         let picture = type_of(entry) == FileType::Image && entry.extension().is_some_and(|e| PICTURES.contains(&e.as_str()));
-        return if picture { Thumb::Remote } else { Thumb::None };
+        return if picture || is_remote_media(entry) { Thumb::Remote } else { Thumb::None };
     }
     match type_of(entry) {
         FileType::Image if entry.extension().is_some_and(|e| PICTURES.contains(&e.as_str())) => Thumb::Picture,
@@ -239,7 +251,8 @@ pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
         None => {
             let made = match thumb {
                 Thumb::Remote => {
-                    let answer = with_background(move || crate::konrul::thumb(&path)).await;
+                    let media = is_remote_media(&entry);
+                    let answer = with_background(move || crate::konrul::thumb(&path, size, media)).await;
                     passing = matches!(&answer, Err(code) if code != "no_thumb" && code != "not_a_picture");
                     let bytes = answer.ok();
                     with_background(move || decoded(&bytes?, size)).await
@@ -307,7 +320,9 @@ mod tests {
         assert_eq!(thumb_of(&file("notlar.txt")), Thumb::None);
         let remote = |name: &str| Entry { path: crate::konrul::device_path("d").join(name), ..file(name) };
         assert_eq!(thumb_of(&remote("deniz.jpg")), Thumb::Remote);
-        assert_eq!(thumb_of(&remote("tatil.mp4")), Thumb::None);
+        assert_eq!(thumb_of(&remote("tatil.mp4")), Thumb::Remote);
+        assert_eq!(thumb_of(&remote("şarkı.flac")), Thumb::Remote);
+        assert_eq!(thumb_of(&remote("kılavuz.pdf")), Thumb::None);
         let folder = Entry { kind: Kind::Dir, ..file("Belgeler") };
         assert_eq!(thumb_of(&folder), Thumb::None);
         assert_eq!(type_of(&folder), FileType::Folder);
