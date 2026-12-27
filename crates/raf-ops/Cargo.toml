@@ -1,0 +1,9 @@
+[package]
+name = "raf-ops"
+description = "Raf's file operations: copying and moving files and folders, with their progress, cancelling and the answers to conflicts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

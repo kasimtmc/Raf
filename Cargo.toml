@@ -14,6 +14,7 @@ publish = false
 # `[patch."https://github.com/kasimtmc/KompozR"]` in `.cargo/config.toml` (not in the repository).
 kompoz = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.4.0" }
 kompoz-platform = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.4.0", default-features = false }
+raf-ops = { path = "crates/raf-ops" }
 raf-vfs = { path = "crates/raf-vfs" }
 
 # Android's library (cargo-ndk's build, `android/`): optimized as a release build, its line tables kept for the

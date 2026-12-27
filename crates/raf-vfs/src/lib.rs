@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 mod natural;
+pub mod search;
 pub use natural::natural_cmp;
 
 /// What an entry is.
@@ -30,6 +31,8 @@ pub struct Entry {
     /// Bytes (a folder's own entry size, not its contents').
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// When it was made, where the file system keeps it.
+    pub created: Option<SystemTime>,
     /// A dot file, or (Windows) one with the hidden attribute.
     pub hidden: bool,
 }
@@ -71,6 +74,7 @@ pub fn entry_of(path: &Path) -> Entry {
 
 fn entry_named(name: String, path: PathBuf) -> Entry {
     let meta = fs::symlink_metadata(&path);
+    let created = meta.as_ref().ok().and_then(|m| m.created().ok());
     let (kind, size, modified) = match &meta {
         Ok(m) if m.file_type().is_symlink() => {
             let to_dir = fs::metadata(&path).map(|t| t.is_dir()).unwrap_or(false);
@@ -82,7 +86,7 @@ fn entry_named(name: String, path: PathBuf) -> Entry {
         Err(_) => (Kind::Other, 0, None),
     };
     let hidden = name.starts_with('.') || meta.as_ref().map(hidden_attribute).unwrap_or(false);
-    Entry { name, path, kind, size, modified, hidden }
+    Entry { name, path, kind, size, modified, created, hidden }
 }
 
 #[cfg(windows)]
@@ -179,7 +183,7 @@ mod tests {
     }
 
     fn entry(name: &str, kind: Kind, size: u64) -> Entry {
-        Entry { name: name.into(), path: PathBuf::from(name), kind, size, modified: None, hidden: name.starts_with('.') }
+        Entry { name: name.into(), path: PathBuf::from(name), kind, size, modified: None, created: None, hidden: name.starts_with('.') }
     }
 
     #[test]

@@ -17,6 +17,15 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <!-- Konrul's: the broadcast it sends as the phone is flung (com.plyg.airlink.action.FLUNG) reaches only holders of
+         this signature permission; Raf answers it with what is selected while it is on screen. -->
+    <uses-permission android:name="com.plyg.permission.AIRLINK_API" />
+    <!-- Konrul's local API (its paired devices' files): seen by Raf on Android 11 and later only when named here. -->
+    <queries>
+        <provider android:authorities="com.plyg.airlink.api" />
+        <provider android:authorities="com.plyg.airlink.debug.api" />
+    </queries>
+
     <application
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
