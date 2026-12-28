@@ -1,0 +1,10 @@
+<!-- Raf: a shelf with two books and a folder on it, white on orange (plyGround apps: a rounded square, one colour, a white mark). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect width="108" height="108" rx="26" fill="#E8702A"/>
+  <path d="M32,38 h3 a2,2 0 0 1 2,2 v22 h-7 v-22 a2,2 0 0 1 2,-2z" fill="#fff"/>
+  <path d="M42,34 h3 a2,2 0 0 1 2,2 v26 h-7 v-26 a2,2 0 0 1 2,-2z" fill="#fff" fill-opacity="0.72"/>
+  <path d="M53,44 h9 l3,3 h11 a2,2 0 0 1 2,2 v13 h-27 v-16 a2,2 0 0 1 2,-2z" fill="#fff"/>
+  <path d="M28.5,64 h51 a2.5,2.5 0 0 1 0,5 h-51 a2.5,2.5 0 0 1 0,-5z" fill="#fff"/>
+  <path d="M31,69 h5 v5 a2,2 0 0 1 -2,2 h-1 a2,2 0 0 1 -2,-2z" fill="#fff"/>
+  <path d="M72,69 h5 v5 a2,2 0 0 1 -2,2 h-1 a2,2 0 0 1 -2,-2z" fill="#fff"/>
+</svg>
