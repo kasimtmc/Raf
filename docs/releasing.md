@@ -9,6 +9,8 @@ a draft pre-release with every file; I check it and publish it by hand.
 | `linux` | Ubuntu 24.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage`, `.flatpak`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
 | `release` | Ubuntu 24.04 | the draft release with the files and `SHA256SUMS` |
 
+Built on Ubuntu 24.04, the Linux program wants glibc 2.39 or newer (the Flatpak brings its own).
+
 The Linux files are made by KompozR's packager (`cargo xtask package linux`, which runs the `kompoz` tool KompozR pins;
 `cargo xtask tool install` installs it) at the tag `KOMPOZR_PACKAGER` names in the workflow; the app builds with the
 KompozR its `Cargo.toml` names.
