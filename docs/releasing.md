@@ -1,13 +1,14 @@
 # Releasing
 
-Releases are built by the [Release workflow](../.github/workflows/release.yml) on GitHub Actions. A version tag makes
-a draft pre-release with every file; I check it and publish it by hand.
+Releases are built by the [Release workflow](../.github/workflows/release.yml) on GitHub Actions. A version tag publishes
+the release with every file and its notes; nothing is done by hand. A version with a suffix (`0.2.0-beta.1`) is
+published as a pre-release, any other as the latest release.
 
 | Job | Runs on | Makes |
 |---|---|---|
 | `android` | Ubuntu 24.04 | `raf-<v>-android-arm64.apk` |
 | `linux` | Ubuntu 24.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage`, `.flatpak`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
-| `release` | Ubuntu 24.04 | the draft release with the files and `SHA256SUMS` |
+| `release` | Ubuntu 24.04 | the release with the files and `SHA256SUMS` |
 
 Built on Ubuntu 24.04, the Linux program wants glibc 2.39 or newer (the Flatpak brings its own).
 
@@ -26,7 +27,8 @@ KompozR its `Cargo.toml` names.
    git tag v0.1.0 && git push origin v0.1.0
    ```
 
-4. When the workflow is done, open the draft on the Releases page, check the files and publish it.
+4. The workflow builds the files and publishes the release (if a job fails, nothing is published: fix it, then
+   move the tag, `git tag -f v0.1.0 && git push -f origin v0.1.0`, or tag a new version).
 5. The AUR: `raf-<v>-PKGBUILD` (its source the release's .tar.gz) goes to the `raf-bin` package's repository on the
    AUR as `PKGBUILD`, with `makepkg --printsrcinfo > .SRCINFO`.
 
