@@ -1,0 +1,48 @@
+# Releasing
+
+Releases are built by the [Release workflow](../.github/workflows/release.yml) on GitHub Actions. A version tag makes
+a draft pre-release with every file; I check it and publish it by hand.
+
+| Job | Runs on | Makes |
+|---|---|---|
+| `android` | Ubuntu 24.04 | `raf-<v>-android-arm64.apk` |
+| `linux` | Ubuntu 24.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage`, `.flatpak`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
+| `release` | Ubuntu 24.04 | the draft release with the files and `SHA256SUMS` |
+
+The Linux files are made by KompozR's packager (`cargo xtask package linux`, which runs the `kompoz` tool KompozR pins;
+`cargo xtask tool install` installs it) at the tag `KOMPOZR_PACKAGER` names in the workflow; the app builds with the
+KompozR its `Cargo.toml` names.
+
+## Steps
+
+1. Put the new version in `VERSION` and `Cargo.toml` (`[workspace.package] version`). Android's `versionCode`
+   follows from it (0.1.0 → 100).
+2. Write the release notes in `docs/releases/v<version>.md`.
+3. Commit, then tag and push the tag:
+
+   ```bash
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+4. When the workflow is done, open the draft on the Releases page, check the files and publish it.
+5. The AUR: `raf-<v>-PKGBUILD` (its source the release's .tar.gz) goes to the `raf-bin` package's repository on the
+   AUR as `PKGBUILD`, with `makepkg --printsrcinfo > .SRCINFO`.
+
+Running the workflow by hand (Actions → Release → Run workflow) builds the files as artifacts without a release.
+
+## Android signing
+
+The APK is signed with Konrul's key: the plyGround apps share it, since Konrul grants its API's permission
+(`com.plyg.permission.AIRLINK_API`) by signature. The workflow takes it from the repository's secrets (Settings →
+Secrets and variables → Actions), the same values as Konrul's and Sergi's:
+
+- `ANDROID_KEYSTORE_BASE64`: `base64 -w0` of the .jks
+- `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+
+Without them the APK is unsigned (and the workflow warns). Locally, debug and release builds are signed with the
+same key: from `RAF_KEYSTORE` (the .jks's path), `RAF_KEYSTORE_PASSWORD`, `RAF_KEY_ALIAS` and `RAF_KEY_PASSWORD`,
+else from `~/.android-keys/plyground.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; kept on the
+machine, in no repository), the file every plyGround app reads. With neither, debug builds take Android's debug key.
+
+An APK signed with another key can't update an installed one (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`): the installed
+one has to be uninstalled first, and its data goes with it.
