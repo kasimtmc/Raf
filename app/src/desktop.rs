@@ -594,6 +594,10 @@ pub fn Desktop(
         Column(modifier = modifier, content = move || {
             TabBar(act.clone());
             Toolbar(act.clone(), tops.clone(), show_hidden);
+            // (on a phone, while something is selected: what is done to it most, at hand)
+            if act.compact {
+                SelectionBar(act.clone());
+            }
             // (the compact layout shows a grid only, its details in a sheet)
             let (mode, details) = (tabs.borrow().mode, tabs.borrow().details);
             let (mode, details) = if act.compact { (ViewMode::Grid, false) } else { (mode, details) };
@@ -2312,6 +2316,40 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
         }));
     }
     list
+}
+
+/// The phone's row of what is done to the selection most (the menus' floating toolbar's: opened, cut, copied, put in
+/// the trash, its details), under the toolbar while something is selected, on a tone of its own to be seen.
+#[kompozable]
+fn SelectionBar(act: Act) {
+    let entry = {
+        let tabs = act.tabs.borrow();
+        let tab = tabs.active();
+        tab.selection.first().and_then(|first| tab.shown().iter().find(|e| &e.path == first).cloned())
+    };
+    let Some(entry) = entry else { return };
+    let actions: Vec<Action> = entry_actions(&entry, &act).into_iter().filter(|a| a.bar).collect();
+    let colors = MaterialTheme::color_scheme();
+    Row(
+        modifier = Modifier
+            .fill_max_width()
+            .padding_hv(12.dp(), 4.dp())
+            .background(colors.secondary_container, Arc::new(RoundedCornerShape(16.dp())))
+            .padding_hv(4.dp(), 2.dp()),
+        horizontal_arrangement = Arrangement::SpaceEvenly,
+        vertical_alignment = Alignment::CenterVertically,
+        content = move || {
+            for action in actions.iter() {
+                let (run, label, icon) = (action.run.clone(), action.label.clone(), action.icon.clone());
+                crate::ui::Tip(label.clone(), move || {
+                    let (run, label, icon) = (run.clone(), label.clone(), icon.clone());
+                    IconButton(on_click = move || run(), content = move || {
+                        VectorIcon(icon.clone(), Some(label.clone()), tint = colors.on_secondary_container);
+                    });
+                });
+            }
+        },
+    );
 }
 
 /// What can be done in the folder shown, on its empty space: something pasted into it, all of it selected, its path
