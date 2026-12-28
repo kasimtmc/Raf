@@ -1543,6 +1543,7 @@ fn PathBar(crumbs: Vec<crate::tabs::Crumb>, act: Act, least: f32) {
             .weight(1.0)
             .width_in(min = least.dp())
             .padding_sides(start = 8.dp(), end = 8.dp())
+            .then(fade_start(scroll.clone()))
             .horizontal_scroll(&scroll, reverse_scrolling = true),
         vertical_alignment = Alignment::CenterVertically,
         content = move || {
@@ -1579,6 +1580,29 @@ fn PathBar(crumbs: Vec<crate::tabs::Crumb>, act: Act, least: f32) {
         },
     );
 }
+
+/// The path's start faded out where the path, scrolled to its end, is cut there (as much as is cut, up to
+/// [`FADE`]): no letter cut in half at the edge.
+fn fade_start(scroll: ScrollState) -> Modifier {
+    let density = LocalDensity.current();
+    Modifier
+        .graphics_layer_block(|layer| layer.compositing_strategy = kompoz::ui::layout::CompositingStrategy::Offscreen)
+        .draw_with_content(move |d| {
+            d.draw_content();
+            // (scrolled the other way: what is cut, the start, is what is left to scroll)
+            let cut = (scroll.max_value() - scroll.value()).max(0) as f32;
+            let width = cut.min(density.to_px(FADE.dp()));
+            if width <= 0.0 {
+                return;
+            }
+            let mask = Brush::horizontal_gradient(&[Color::Transparent, Color::Black], 0.0, width, TileMode::Clamp);
+            let band = Size::new(width, d.size().height);
+            d.draw_rect_with(mask, Offset::Zero, band, 1.0, DrawStyle::Fill, None, BlendMode::DstIn);
+        })
+}
+
+/// How wide the path's faded start is at most (dp).
+const FADE: f32 = 28.0;
 
 /// Above the folder's entries: its name, big, and how they are sorted, a menu to change it (by name, size, date or
 /// extension, reversed, folders first).
