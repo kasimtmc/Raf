@@ -29,8 +29,17 @@ KompozR its `Cargo.toml` names.
 
 4. The workflow builds the files and publishes the release (if a job fails, nothing is published: fix it, then
    move the tag, `git tag -f v0.1.0 && git push -f origin v0.1.0`, or tag a new version).
-5. The AUR: `raf-<v>-PKGBUILD` (its source the release's .tar.gz) goes to the `raf-bin` package's repository on the
-   AUR as `PKGBUILD`, with `makepkg --printsrcinfo > .SRCINFO`.
+5. The AUR: `raf-<v>-PKGBUILD` (its source the release's .tar.gz, its maintainer the `maintainer` in
+   `app/Cargo.toml`) goes to the `raf-bin` package's repository on the AUR as `PKGBUILD`:
+
+   ```bash
+   git clone ssh://aur@aur.archlinux.org/raf-bin.git && cd raf-bin
+   gh release download v0.1.0 -R kasimtmc/Raf -p raf-0.1.0-PKGBUILD -O PKGBUILD --clobber
+   makepkg -f && makepkg --printsrcinfo > .SRCINFO
+   git add PKGBUILD .SRCINFO && git commit -m "raf-bin 0.1.0" && git push
+   ```
+
+   Pushing wants an AUR account with your SSH public key in it (My Account → SSH Public Key).
 
 Running the workflow by hand (Actions → Release → Run workflow) builds the files as artifacts without a release.
 

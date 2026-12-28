@@ -1,6 +1,6 @@
 [package]
 name = "raf"
-description = "Raf is a file manager: browse folders as a tree that opens in place, side by side in two panes, with archives, previews and Konrul to send files to your other devices."
+description = "Raf is a file manager for Android and Linux: folders in tabs, thumbnails, the trash, search, and your other devices' files through Konrul."
 repository = "https://github.com/kasimtmc/Raf"
 version.workspace = true
 edition.workspace = true
@@ -20,7 +20,9 @@ kompoz-platform.workspace = true
 [package.metadata.kompoz]
 name = "Raf"
 id = "com.plyg.raf"
-summary = "A file manager with a tree, two panes and archives"
+summary = "A file manager: folders in tabs, thumbnails, the trash, search, and your other devices' files through Konrul"
+# (the .deb's, the .rpm's and the AUR package's maintainer)
+maintainer = "Kasim <104285861+kasimtmc@users.noreply.github.com>"
 icons = ["icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-256.png"]
 categories = ["System", "FileTools", "FileManager"]
 
