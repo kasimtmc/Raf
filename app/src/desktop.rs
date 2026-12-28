@@ -2319,7 +2319,8 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
 }
 
 /// The phone's row of what is done to the selection most (the menus' floating toolbar's: opened, cut, copied, put in
-/// the trash, its details), under the toolbar while something is selected, on a tone of its own to be seen.
+/// the trash, its details; a folder alone bookmarked instead of opened, more than one deleted for good too), under
+/// the toolbar while something is selected, on a tone of its own to be seen.
 #[kompozable]
 fn SelectionBar(act: Act) {
     let entry = {
@@ -2328,7 +2329,23 @@ fn SelectionBar(act: Act) {
         tab.selection.first().and_then(|first| tab.shown().iter().find(|e| &e.path == first).cloned())
     };
     let Some(entry) = entry else { return };
-    let actions: Vec<Action> = entry_actions(&entry, &act).into_iter().filter(|a| a.bar).collect();
+    let one = act.tabs.borrow().active().selection.len() == 1;
+    let all = entry_actions(&entry, &act);
+    let named = |labels: &[String]| all.iter().find(|a| labels.contains(&a.label)).cloned();
+    let open = string_resource(Res::string::details_open());
+    let marks = [string_resource(Res::string::bookmark_add()), string_resource(Res::string::bookmark_remove())];
+    let mut actions: Vec<Action> = all.iter().filter(|a| a.bar).cloned().collect();
+    // (a folder alone: bookmarked rather than opened, a tap opens it already)
+    if one && entry.is_dir_like()
+        && let Some(mark) = named(&marks)
+        && let Some(at) = actions.iter().position(|a| a.label == open)
+    {
+        actions[at] = mark;
+    }
+    // (more than one: deleted for good too, last, asked first)
+    if !one && let Some(erase) = named(&[string_resource(Res::string::trash_erase())]) {
+        actions.push(erase);
+    }
     let colors = MaterialTheme::color_scheme();
     Row(
         modifier = Modifier
