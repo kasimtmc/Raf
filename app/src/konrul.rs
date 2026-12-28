@@ -572,18 +572,15 @@ pub fn play_in_tini(paths: &[PathBuf], index: usize) -> bool {
 /// small one first (Konrul's `apps.send` to this device's Sergi, `view_remote`); false if it can't be (no Sergi
 /// here, a Konrul that can't send to this device's apps): then it is fetched as any file.
 pub fn show_in_sergi(path: &Path, size: u64, video: bool) -> bool {
-    // (not yet: on a phone Sergi, started behind Raf, can't come to the front by itself until Raf can bring it
-    // there, and a computer's Sergi doesn't read Konrul's apps.message yet)
-    if NOT_YET {
+    // (on a phone Sergi, started behind Raf, can't come to the front by itself: shown so only once Raf can bring
+    // it there)
+    if cfg!(target_os = "android") {
         return false;
     }
     let Some((device, there)) = split(path) else { return false };
     let view = json_of!({ "device": device, "path": there, "type": if video { "video" } else { "image" }, "size": size });
     send_here("sergi", json_of!({ "sergi": 1, "view_remote": view }))
 }
-
-/// Whether Sergi isn't handed pictures yet (see [`show_in_sergi`]).
-const NOT_YET: bool = true;
 
 /// `body` sent to plyGround's `app` on this device (started if it isn't running), if this Konrul can send to its
 /// own device's apps (`apps.local`) and the app is installed: whether it took it.
