@@ -23,3 +23,7 @@ id = "com.plyg.raf"
 summary = "A file manager with a tree, two panes and archives"
 icons = ["icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-256.png"]
 categories = ["System", "FileTools", "FileManager"]
+
+# The apps Raf opens (Sergi, to show a device's picture it was handed), seen on Android 11 and later only when named.
+[package.metadata.kompoz.android.queries]
+packages = ["com.plyg.sergi"]

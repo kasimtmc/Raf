@@ -172,7 +172,11 @@ impl Act {
                     }
                 })
                 .await;
-                if !handed {
+                // (on a phone Sergi, started behind Raf, brought to the front by Raf, which is there)
+                let shown = !cfg!(target_os = "android")
+                    || kind == FileType::Audio
+                    || kompoz::ui::shell::open_app(crate::konrul::SERGI) == kompoz::ui::shell::OpenAppResult::Opened;
+                if !handed || !shown {
                     ops.add(job);
                 }
             });
