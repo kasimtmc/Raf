@@ -564,15 +564,35 @@ pub fn thumb(path: &Path, size: i32, media: bool) -> Result<Vec<u8>, Error> {
 /// that can't send to this device's apps, the songs on more than one device): then they are fetched as any file.
 pub fn play_in_tini(paths: &[PathBuf], index: usize) -> bool {
     let Some((device, there)) = songs_of(paths) else { return false };
+    let body = json_of!({ "tini": 1, "type": "play_remote", "device": device, "paths": there, "index": index.min(paths.len() - 1) });
+    send_here("tini", body)
+}
+
+/// A device's picture or video (`video`, `size` bytes) shown by Sergi here, which reads it from there itself, a
+/// small one first (Konrul's `apps.send` to this device's Sergi, `view_remote`); false if it can't be (no Sergi
+/// here, a Konrul that can't send to this device's apps): then it is fetched as any file.
+pub fn show_in_sergi(path: &Path, size: u64, video: bool) -> bool {
+    // (on a phone Sergi, started behind Raf, can't come to the front by itself: shown so only once Raf can bring
+    // it there)
+    if cfg!(target_os = "android") {
+        return false;
+    }
+    let Some((device, there)) = split(path) else { return false };
+    let view = json_of!({ "device": device, "path": there, "type": if video { "video" } else { "image" }, "size": size });
+    send_here("sergi", json_of!({ "sergi": 1, "view_remote": view }))
+}
+
+/// `body` sent to plyGround's `app` on this device (started if it isn't running), if this Konrul can send to its
+/// own device's apps (`apps.local`) and the app is installed: whether it took it.
+fn send_here(app: &str, body: JsonElement) -> bool {
     if !features().is_ok_and(|f| f.iter().any(|f| f == "apps.local")) {
         return false;
     }
-    let has = request("apps.has", json_of!({ "device": "", "app": "tini" }));
+    let has = request("apps.has", json_of!({ "device": "", "app": app }));
     if !has.is_ok_and(|h| h["installed"].boolean_or_null() == Some(true)) {
         return false;
     }
-    let body = json_of!({ "tini": 1, "type": "play_remote", "device": device, "paths": there, "index": index.min(paths.len() - 1) });
-    request("apps.send", json_of!({ "device": "", "app": "tini", "open": true, "body": body })).is_ok()
+    request("apps.send", json_of!({ "device": "", "app": app, "open": true, "body": body })).is_ok()
 }
 
 /// The device the songs at `paths` are on and their paths there, if they are all on one.

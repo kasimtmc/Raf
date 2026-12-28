@@ -155,18 +155,27 @@ impl Act {
         if crate::konrul::is_remote(&entry.path) {
             let Some(target) = crate::konrul::opening_dir() else { return };
             let job = raf_ops::Job { kind: raf_ops::Kind::Copy, sources: vec![entry.path.clone()], target };
-            // (a song: handed to Tını here, which streams it from its device, if there is one)
-            if crate::thumbs::type_of(entry) == kompoz::file_icons::FileType::Audio {
-                let (path, ops) = (entry.path.clone(), self.ops.clone());
-                self.scope.launch(async move {
-                    let played = with_context_background(Dispatchers::IO, move || async move { crate::konrul::play_in_tini(&[path], 0) }).await;
-                    if !played {
-                        ops.add(job);
-                    }
-                });
+            // (a song handed to Tını here, a picture or a video to Sergi, which read it from its device themselves,
+            // if they are here)
+            use kompoz::file_icons::FileType;
+            let kind = crate::thumbs::type_of(entry);
+            if !matches!(kind, FileType::Audio | FileType::Image | FileType::Video) {
+                self.ops.add(job);
                 return;
             }
-            self.ops.add(job);
+            let (path, size, ops) = (entry.path.clone(), entry.size, self.ops.clone());
+            self.scope.launch(async move {
+                let handed = with_context_background(Dispatchers::IO, move || async move {
+                    match kind {
+                        FileType::Audio => crate::konrul::play_in_tini(&[path], 0),
+                        _ => crate::konrul::show_in_sergi(&path, size, kind == FileType::Video),
+                    }
+                })
+                .await;
+                if !handed {
+                    ops.add(job);
+                }
+            });
             return;
         }
         let (path, ops) = (entry.path.clone(), self.ops.clone());
