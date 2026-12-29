@@ -67,7 +67,7 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
     tops.extend(picked.get().iter().map(|p| picked_top(p)));
     tops.extend(tops_of(&volumes.get(), string_resource(Res::string::home_folder()), string_resource(Res::string::places_internal())));
     // The devices paired with Konrul that are online now, read every few seconds off the UI thread: places of their
-    // own, under "Devices" (none while Konrul isn't running).
+    // own, under "Devices" (none while Konrul isn't running); what it would paste read with them.
     let devices = remember(|| mutable_state_of(Vec::<crate::konrul::Device>::new()));
     LaunchedEffect((), {
         let devices = devices.clone();
@@ -76,6 +76,8 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
                 let read = with_context_background(Dispatchers::IO, || async { crate::konrul::devices() }).await;
                 let online: Vec<crate::konrul::Device> = read.unwrap_or_default().into_iter().filter(|d| d.online).collect();
                 crate::konrul::remember_devices(&online);
+                // (and what Konrul would paste, for the menus' "Paste from Konrul")
+                with_context_background(Dispatchers::IO, || async { crate::konrul::read_clip() }).await;
                 if devices.peek() != online {
                     devices.set(online);
                 }

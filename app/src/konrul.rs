@@ -248,6 +248,45 @@ pub fn send_to(id: &str, paths: &[PathBuf]) -> Result<String, Error> {
     Ok(text(&result["transfer_id"]))
 }
 
+/// What "Paste from Konrul" would paste now: how many items, as `clip` told (files copied or cut in Konrul's Files on
+/// another device, or the files that came last).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub count: i64,
+    pub cut: bool,
+}
+
+/// The paste last read (none: nothing to paste, or a Konrul that can't).
+static CLIP: Mutex<Option<Clip>> = Mutex::new(None);
+
+/// What Konrul would paste now, read and kept (where its `features` has `paste`: not on a phone).
+pub fn read_clip() -> Option<Clip> {
+    let clip = if cfg!(target_os = "android") || !features().is_ok_and(|f| f.iter().any(|f| f == "paste")) {
+        None
+    } else {
+        request("clip", json_of!({})).ok().and_then(|c| {
+            (!text(&c["source"]).is_empty()).then(|| Clip {
+                count: c["count"].long_or_null().unwrap_or(0),
+                cut: c["cut"].boolean_or_null().unwrap_or(false),
+            })
+        })
+    };
+    *CLIP.lock().unwrap_or_else(|e| e.into_inner()) = clip.clone();
+    clip
+}
+
+/// What Konrul would paste, as last read.
+pub fn clip() -> Option<Clip> {
+    CLIP.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// What Konrul would paste, pasted by it into `dir` (it tells the user when it's done): how many items.
+pub fn paste_into(dir: &Path) -> Result<i64, Error> {
+    let result = request("paste", json_of!({ "dir": dir.to_string_lossy().into_owned() }))?;
+    *CLIP.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(result["count"].long_or_null().unwrap_or(0))
+}
+
 /// A device's name, if it is known.
 pub fn device_name(id: &str) -> Option<String> {
     KNOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|d| d.id == id).map(|d| d.name.clone())

@@ -223,4 +223,5 @@
     <string name="new_text_title">Yeni metin dosyası</string>
     <string name="new_empty_title">Yeni boş dosya</string>
     <string name="send_with_konrul">Konrul ile gönder</string>
+    <string name="paste_from_konrul">Konrul'dan yapıştır</string>
 </resources>

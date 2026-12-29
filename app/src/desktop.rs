@@ -2362,6 +2362,9 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
             list.push(send);
         }
     }
+    if one && !remote && entry.kind == Kind::Dir {
+        list.extend(konrul_paste(act, &entry.path));
+    }
     // (more than one selected: those that are folders given it, as it is chosen)
     if !remote && entry.is_dir_like() {
         list.push(customize_menu(act, &entry.path));
@@ -2471,6 +2474,25 @@ fn konrul_menu(act: &Act) -> Option<Action> {
         })
         .collect();
     Some(Action::menu(string_resource(Res::string::send_with_konrul()), crate::icons::network(), children))
+}
+
+/// Paste from Konrul: what Konrul would paste (files copied or cut on another device, or those that came last) pasted
+/// by it into `dir`; not there while there is nothing, or Konrul can't. Konrul tells when it's done; what went wrong
+/// asking is told.
+fn konrul_paste(act: &Act, dir: &Path) -> Option<Action> {
+    let clip = crate::konrul::clip()?;
+    let label = format!("{} ({})", string_resource(Res::string::paste_from_konrul()), clip.count);
+    let (dir, ops) = (dir.to_path_buf(), act.ops.clone());
+    let scope = act.scope.clone();
+    Some(Action::item(label, crate::icons::paste(), Rc::new(move || {
+        let (dir, ops) = (dir.clone(), ops.clone());
+        scope.launch(async move {
+            let pasted = with_context_background(Dispatchers::IO, move || async move { crate::konrul::paste_into(&dir) }).await;
+            if let Err(code) = pasted {
+                ops.tell(format!("konrul:{code}"));
+            }
+        });
+    })))
 }
 
 /// Customize: the folders the menu is for given a color, an icon of their own, or their own taken back (`entry` the
@@ -2656,6 +2678,9 @@ fn folder_actions(act: &Act) -> Vec<Action> {
         list.push(Action::item(string_resource(Res::string::action_paste()), crate::icons::paste(), Rc::new(move || {
             paster.paste();
         })).apart());
+    }
+    if own {
+        list.extend(konrul_paste(act, &here));
     }
     if !order.is_empty() {
         let order = Rc::new(order);
