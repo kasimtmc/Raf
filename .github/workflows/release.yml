@@ -117,11 +117,13 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed base-devel
           useradd -m builder
-          chown -R builder aur
-          su builder -c 'cd aur && PKGDEST=$PWD/out makepkg -f -d --noconfirm --noprogressbar'
-          ls aur/out/*.pkg.tar.zst
+          mkdir out
+          chown -R builder aur out
+          # (the artifact keeps the packager's raf-<v>-linux-x86_64-aur folder)
+          su builder -c "cd aur/*-aur && PKGDEST=$PWD/out makepkg -f -d --noconfirm --noprogressbar"
+          ls out/*.pkg.tar.zst
       - uses: actions/upload-artifact@v4
-        with: { name: arch, path: aur/out/*.pkg.tar.zst, if-no-files-found: error, retention-days: 7 }
+        with: { name: arch, path: out/*.pkg.tar.zst, if-no-files-found: error, retention-days: 7 }
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
