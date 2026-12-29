@@ -14,6 +14,7 @@ publish = false
 # `[patch."https://github.com/kasimtmc/KompozR"]` in `.cargo/config.toml` (not in the repository).
 kompoz = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.6.0" }
 kompoz-platform = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.6.0", default-features = false }
+raf-archive = { path = "crates/raf-archive" }
 raf-ops = { path = "crates/raf-ops" }
 raf-update = { path = "crates/raf-update" }
 raf-vfs = { path = "crates/raf-vfs" }

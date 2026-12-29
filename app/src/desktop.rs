@@ -6,6 +6,10 @@ use raf_ops::trash::{self, Trash, Trashed};
 use crate::places::{Top, TopKind, shown};
 use crate::opsview::{Ops, OpsBar, OpsDialogs, files_clip, files_of_clip};
 use crate::thumbs::icon_of;
+use crate::looks::{Look, Looks};
+use asks::Naming;
+
+mod asks;
 use crate::ui::{CutName, Marks, Tip, top_icon};
 use crate::{Res, format};
 use kompoz::prelude::*;
@@ -73,6 +77,8 @@ struct Act {
     sheet: MutableState<bool>,
     /// The bookmarks (a folder's menu adds or removes one).
     marks: Marks,
+    /// The folders' own colors and icons (a folder's menu's Customize).
+    looks: Looks,
 }
 
 /// The device folders the tabs asked for since the last pass, read off the UI thread, the tabs read again as each
@@ -120,6 +126,10 @@ pub(crate) fn konrul_message(code: &str) -> String {
 enum Asking {
     Trash(Vec<PathBuf>),
     Delete(Vec<PathBuf>),
+    /// A name for what is made or renamed.
+    Name(Naming),
+    /// The entries' properties shown.
+    Properties(Vec<PathBuf>),
 }
 
 impl Act {
@@ -222,12 +232,12 @@ impl Act {
         });
     }
 
-    /// The selected entries put on the clipboard, copied or cut (Ctrl+C, Ctrl+X); whether there were any.
     /// What the selection's actions are for: a menu's target while its action runs, else the selection.
     fn chosen(&self) -> Vec<PathBuf> {
         self.target.borrow().clone().unwrap_or_else(|| self.tabs.borrow().active().selection.clone())
     }
 
+    /// The selected entries put on the clipboard, copied or cut (Ctrl+C, Ctrl+X); whether there were any.
     fn copy_selection(&self, cut: bool) -> bool {
         let selection = self.chosen();
         if selection.is_empty() {
@@ -537,6 +547,7 @@ pub fn Desktop(
     sort: Sort,
     set_view: Rc<dyn Fn(bool, Sort)>,
     marks: Marks,
+    looks: Looks,
     version: MutableState<u64>,
     ops: Ops,
     prefs: MutableState<crate::settings::Prefs>,
@@ -570,6 +581,7 @@ pub fn Desktop(
         drawer: compact.then(|| drawer.clone()),
         sheet,
         marks: marks.clone(),
+        looks,
     };
     FollowSearch(act.clone());
     FollowDevices(act.clone());
@@ -1123,6 +1135,9 @@ fn place_actions(place: &Place, act: &Act) -> Vec<Action> {
         icon: crate::icons::external(),
         button: false,
         bar: false,
+        children: Vec::new(),
+        apart: false,
+        swatch: None,
         run: act.on({
             let path = path.clone();
             move |t: &mut Tabs| t.active_mut().go(path.clone())
@@ -1133,6 +1148,9 @@ fn place_actions(place: &Place, act: &Act) -> Vec<Action> {
         icon: crate::icons::tab(),
         button: false,
         bar: false,
+        children: Vec::new(),
+        apart: false,
+        swatch: None,
         run: act.on({
             let path = path.clone();
             move |t: &mut Tabs| t.open(path.clone())
@@ -1140,7 +1158,7 @@ fn place_actions(place: &Place, act: &Act) -> Vec<Action> {
     });
     if place.is_folder() {
         let (paster, target) = (act.clone(), path.clone());
-        list.push(Action { label: string_resource(Res::string::action_paste()), icon: crate::icons::paste(), button: false, bar: false, run: Rc::new(move || {
+        list.push(Action { label: string_resource(Res::string::action_paste()), icon: crate::icons::paste(), button: false, bar: false, children: Vec::new(), apart: false, swatch: None, run: Rc::new(move || {
             paster.paste_into(&target);
         }) });
     }
@@ -1149,9 +1167,9 @@ fn place_actions(place: &Place, act: &Act) -> Vec<Action> {
         let on = act.marks.has(&path);
         let (set, marked) = (act.marks.set.clone(), path.clone());
         let text = string_resource(if on { Res::string::bookmark_remove() } else { Res::string::bookmark_add() });
-        list.push(Action { label: text, icon: crate::icons::star(), button: false, bar: false, run: Rc::new(move || set(marked.clone(), !on)) });
+        list.push(Action { label: text, icon: crate::icons::star(), button: false, bar: false, run: Rc::new(move || set(marked.clone(), !on)), children: Vec::new(), apart: false, swatch: None });
         let (copier, copied) = (act.clone(), path.clone());
-        list.push(Action { label: string_resource(Res::string::details_copy_path()), icon: crate::icons::link(), button: false, bar: false, run: Rc::new(move || copier.copy_path(&copied)) });
+        list.push(Action { label: string_resource(Res::string::details_copy_path()), icon: crate::icons::link(), button: false, bar: false, run: Rc::new(move || copier.copy_path(&copied)), children: Vec::new(), apart: false, swatch: None });
     }
     list
 }
@@ -2001,7 +2019,8 @@ fn FileRow(entry: Entry, selected: bool, mode: ViewMode, act: Act, marks: Marks,
                 }
             }
         });
-        VectorIcon(icon_of(&entry), None, modifier = Modifier.size(20.dp()), tint = tint_of(&entry, colors));
+        let look = act.looks.of(&entry.path);
+        VectorIcon(entry_icon(&entry, look), None, modifier = Modifier.size(20.dp()), tint = tint_of(&entry, colors, look));
         // (in a search's results, where each one is under the folder searched)
         let place = cx.base.as_ref().and_then(|base| {
             let parent = entry.path.parent()?.strip_prefix(base).ok()?;
@@ -2099,9 +2118,11 @@ fn FileCell(entry: Entry, selected: bool, act: Act, marks: Marks, cx: ListCx) {
         Box(modifier = Modifier.size(picture.dp()), content_alignment = Alignment::Center, content = {
             let entry = entry.clone();
             let marked = folder && marks.has(&entry.path);
+            let look = act.looks.of(&entry.path);
             move || {
                 Picture(
                     entry.clone(),
+                    look,
                     Modifier.size(icon.dp()),
                     Modifier.fill_max_size(),
                     Modifier.fill_max_size().clip(RoundedCornerShape(12.dp())),
@@ -2145,7 +2166,8 @@ fn FileCell(entry: Entry, selected: bool, act: Act, marks: Marks, cx: ListCx) {
     });
 }
 
-/// Something a menu does: its words, its icon, whether the details panel has a button for it already, what it does.
+/// Something a menu does: its words, its icon, whether the details panel has a button for it already, what it does;
+/// or a menu of its own (`children`, `run` then nothing).
 #[derive(Clone)]
 pub(crate) struct Action {
     pub label: String,
@@ -2154,6 +2176,43 @@ pub(crate) struct Action {
     /// Whether it is in the row of Android's floating toolbar (the rest behind its ⋮).
     pub bar: bool,
     pub run: Rc<dyn Fn()>,
+    /// What its own menu holds (none: it is done as it is clicked).
+    pub children: Vec<Action>,
+    /// A line before it: the menu's groups parted.
+    pub apart: bool,
+    /// A color drawn in place of its icon (a folder's color to choose).
+    pub swatch: Option<Color>,
+}
+
+impl Action {
+    /// An item of a menu, done as it is clicked.
+    fn item(label: String, icon: ImageVector, run: Rc<dyn Fn()>) -> Action {
+        Action { label, icon, button: false, bar: false, run, children: Vec::new(), apart: false, swatch: None }
+    }
+
+    /// A menu of its own, of `children`.
+    fn menu(label: String, icon: ImageVector, children: Vec<Action>) -> Action {
+        Action { children, ..Action::item(label, icon, Rc::new(|| {})) }
+    }
+
+    /// The same, with a line before it.
+    fn apart(self) -> Action {
+        Action { apart: true, ..self }
+    }
+}
+
+/// A color as a menu's icon: a round spot of it.
+struct SwatchIcon(Color, Density);
+
+impl Painter for SwatchIcon {
+    fn intrinsic_size(&self) -> Size {
+        let side = self.1.to_px(24.dp());
+        Size::new(side, side)
+    }
+    fn on_draw(&self, scope: &mut kompoz::ui::draw::DrawScope<'_>) {
+        let radius = scope.size().min_dimension() * 0.35;
+        named_args!(scope.draw_circle(SolidColor(self.0), radius = radius));
+    }
 }
 
 /// An icon of the platform's menu: drawn in the color the menu draws its texts in (`tint`), as the platform asks
@@ -2210,8 +2269,19 @@ fn menu_items_for(scope: &MenuScope, actions: &[Action], look: MenuLook, target:
                 })
             }
         };
+        if action.apart {
+            scope.Separator();
+        }
+        if !action.children.is_empty() {
+            let (children, target) = (action.children.clone(), target.clone());
+            named_args!(scope.Menu(action.label.clone(), move |sub: &MenuScope| menu_items_for(sub, &children, look, target.clone())));
+            continue;
+        }
         let placement = if action.bar { MenuItemPlacement::Action } else { MenuItemPlacement::Overflow };
-        let icon = Rc::new(MenuIcon { vector: VectorPainter::new(action.icon.clone(), density), tint }) as Rc<dyn Painter>;
+        let icon = match action.swatch {
+            Some(color) => Rc::new(SwatchIcon(color, density)) as Rc<dyn Painter>,
+            None => Rc::new(MenuIcon { vector: VectorPainter::new(action.icon.clone(), density), tint }) as Rc<dyn Painter>,
+        };
         named_args!(scope.Item(action.label.clone(), icon = Some(icon), placement = placement, move || run()));
     }
 }
@@ -2251,71 +2321,219 @@ fn entry_actions(entry: &Entry, act: &Act) -> Vec<Action> {
     entry_actions_as(entry, act, one, found)
 }
 
-/// [`entry_actions`] for `one` entry selected or more, the folder shown a search's or a list's (`found`).
+/// [`entry_actions`] for `one` entry selected or more, the folder shown a search's or a list's (`found`): opened (a
+/// folder also in a new tab); cut, copied, renamed, compressed, a folder customized; bookmarked, found where it is,
+/// its path copied; put in the trash, deleted; its properties (on a phone its details).
 #[kompozable]
 fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Action> {
     let mut list = Vec::new();
     // (in the floating toolbar's row: opened, cut, copied, put in the trash, the details)
-    let mut add = |label: String, icon: ImageVector, button: bool, bar: bool, run: Rc<dyn Fn()>| {
-        list.push(Action { label, icon, button, bar, run });
+    let add = |list: &mut Vec<Action>, label: String, icon: ImageVector, button: bool, bar: bool, run: Rc<dyn Fn()>| {
+        list.push(Action { button, bar, ..Action::item(label, icon, run) });
     };
     if one && entry.kind != Kind::Other {
         let (act, entry) = (act.clone(), entry.clone());
-        add(string_resource(Res::string::details_open()), crate::icons::external(), true, true, Rc::new(move || act.open(&entry)));
+        add(&mut list, string_resource(Res::string::details_open()), crate::icons::external(), true, true, Rc::new(move || act.open(&entry)));
     }
     if one && entry.is_dir_like() {
         let path = entry.path.clone();
-        add(string_resource(Res::string::details_new_tab()), crate::icons::tab(), false, false, act.on(move |t: &mut Tabs| t.open(path.clone())));
+        add(&mut list, string_resource(Res::string::details_new_tab()), crate::icons::tab(), false, false, act.on(move |t: &mut Tabs| t.open(path.clone())));
     }
+    let opened = list.len();
     let (cutter, copier) = (act.clone(), act.clone());
-    add(string_resource(Res::string::action_cut()), crate::icons::cut(), false, true, Rc::new(move || {
+    add(&mut list, string_resource(Res::string::action_cut()), crate::icons::cut(), false, true, Rc::new(move || {
         cutter.copy_selection(true);
     }));
-    add(string_resource(Res::string::action_copy()), crate::icons::copy(), false, true, Rc::new(move || {
+    add(&mut list, string_resource(Res::string::action_copy()), crate::icons::copy(), false, true, Rc::new(move || {
         copier.copy_selection(false);
     }));
-    // (a device's entry: no bookmark, no path of its own to copy, no trash here)
+    // (a device's entry: no bookmark, no path of its own to copy, no trash here; not renamed, compressed or
+    // customized here either)
     let remote = crate::konrul::is_remote(&entry.path);
+    if one && !remote && entry.path.parent().is_some() {
+        let (act, path) = (act.clone(), entry.path.clone());
+        add(&mut list, string_resource(Res::string::action_rename()), crate::icons::pencil(), false, false, Rc::new(move || {
+            act.asking.set(Some(Asking::Name(Naming::Rename(path.clone()))));
+        }));
+    }
+    if !remote && entry.kind != Kind::Other {
+        list.push(compress_menu(act));
+    }
+    // (more than one selected: those that are folders given it, as it is chosen)
+    if !remote && entry.is_dir_like() {
+        list.push(customize_menu(act, &entry.path));
+    }
+    if opened > 0 && list.len() > opened {
+        list[opened].apart = true;
+    }
+    let kept = list.len();
     if one && entry.is_dir_like() && !remote {
         let on = act.marks.has(&entry.path);
         let (set, path) = (act.marks.set.clone(), entry.path.clone());
         let text = string_resource(if on { Res::string::bookmark_remove() } else { Res::string::bookmark_add() });
-        add(text, crate::icons::star(), false, false, Rc::new(move || set(path.clone(), !on)));
+        add(&mut list, text, crate::icons::star(), false, false, Rc::new(move || set(path.clone(), !on)));
     }
     if one && found {
         let (act, path) = (act.clone(), entry.path.clone());
-        add(string_resource(Res::string::details_go_to()), crate::icons::folder_open(), false, false, Rc::new(move || act.go_to_found(&path)));
+        add(&mut list, string_resource(Res::string::details_go_to()), crate::icons::folder_open(), false, false, Rc::new(move || act.go_to_found(&path)));
     }
     if one && !remote {
         let (act, path) = (act.clone(), entry.path.clone());
-        add(string_resource(Res::string::details_copy_path()), crate::icons::link(), false, false, Rc::new(move || act.copy_path(&path)));
+        add(&mut list, string_resource(Res::string::details_copy_path()), crate::icons::link(), false, false, Rc::new(move || act.copy_path(&path)));
     }
+    if list.len() > kept {
+        list[kept].apart = true;
+    }
+    let kept = list.len();
     // (the phone's trash is the system's media store's: not here yet; a device's its own, by Konrul)
     if (!act.trashes.is_empty() || remote) && entry.kind != Kind::Other {
         let trasher = act.clone();
-        add(string_resource(Res::string::trash_ask_confirm()), crate::icons::trash(), true, true, Rc::new(move || {
+        add(&mut list, string_resource(Res::string::trash_ask_confirm()), crate::icons::trash(), true, true, Rc::new(move || {
             trasher.trash_selection();
         }));
     }
     // (a device's: Konrul only puts them in its trash)
     if !remote {
         let deleter = act.clone();
-        add(string_resource(Res::string::trash_erase()), crate::icons::trash_forever(), false, false, Rc::new(move || {
+        add(&mut list, string_resource(Res::string::trash_erase()), crate::icons::trash_forever(), false, false, Rc::new(move || {
             deleter.delete_selection();
         }));
+    }
+    if list.len() > kept {
+        list[kept].apart = true;
     }
     if act.compact {
         // (the details shown are the selection's: the entry selected for them, if it isn't)
         let (sheet, act, path) = (act.sheet.clone(), act.clone(), entry.path.clone());
-        add(string_resource(Res::string::action_details()), crate::icons::info(), true, true, Rc::new(move || {
+        list.push(Action { button: true, bar: true, ..Action::item(string_resource(Res::string::action_details()), crate::icons::info(), Rc::new(move || {
             if !act.tabs.borrow().active().is_selected(&path) {
                 let path = path.clone();
                 act.run(&move |t: &mut Tabs| t.active_mut().select(path.clone()));
             }
             sheet.set(true);
-        }));
+        })) }.apart());
+    } else if !remote {
+        let act = act.clone();
+        list.push(Action::item(string_resource(Res::string::action_properties()), crate::icons::info(), Rc::new(move || {
+            act.asking.set(Some(Asking::Properties(act.chosen())));
+        })).apart());
     }
     list
+}
+
+/// Compress: the entries the menu is for into a zip or a tar.gz beside them, its name asked first.
+#[kompozable]
+fn compress_menu(act: &Act) -> Action {
+    let as_kind = |label: String, kind: raf_ops::Kind| {
+        let act = act.clone();
+        Action::item(label, crate::icons::archive(), Rc::new(move || {
+            let sources = act.chosen();
+            let Some(dir) = sources.first().and_then(|p| p.parent()).map(Path::to_path_buf) else { return };
+            act.asking.set(Some(Asking::Name(Naming::Compress { sources, dir, kind })));
+        }))
+    };
+    Action::menu(
+        string_resource(Res::string::action_compress()),
+        crate::icons::archive(),
+        vec![
+            as_kind(string_resource(Res::string::compress_zip()), raf_ops::Kind::Zip),
+            as_kind(string_resource(Res::string::compress_tar_gz()), raf_ops::Kind::TarGz),
+        ],
+    )
+}
+
+/// Customize: the folders the menu is for given a color, an icon of their own, or their own taken back (`entry` the
+/// one clicked, whose look is marked).
+#[kompozable]
+fn customize_menu(act: &Act, entry: &Path) -> Action {
+    let now = act.looks.of(entry);
+    let set = |change: Rc<dyn Fn(Look) -> Look>| -> Rc<dyn Fn()> {
+        let act = act.clone();
+        Rc::new(move || {
+            for path in act.chosen() {
+                if !std::fs::metadata(&path).is_ok_and(|m| m.is_dir()) {
+                    continue;
+                }
+                let look = change(act.looks.of(&path));
+                (act.looks.set)(path, look);
+            }
+            act.run(&|_: &mut Tabs| {});
+        })
+    };
+    let check = |on: bool, label: String| if on { format!("{label}  ✓") } else { label };
+    let mut colors = vec![Action::item(
+        check(now.color.is_none(), string_resource(Res::string::look_default())),
+        crate::icons::folder(),
+        set(Rc::new(|l: Look| Look { color: None, ..l })),
+    )];
+    for (name, _) in crate::looks::COLORS {
+        let mut item = Action::item(
+            check(now.color == Some(name), string_resource(color_name(name))),
+            crate::icons::folder(),
+            set(Rc::new(move |l: Look| Look { color: Some(name), ..l })),
+        );
+        item.swatch = crate::looks::color_of(name);
+        colors.push(item);
+    }
+    colors[1].apart = true;
+    let mut icons = vec![Action::item(
+        check(now.icon.is_none(), string_resource(Res::string::look_default())),
+        crate::icons::folder(),
+        set(Rc::new(|l: Look| Look { icon: None, ..l })),
+    )];
+    for name in crate::looks::ICONS {
+        icons.push(Action::item(
+            check(now.icon == Some(name), string_resource(icon_name(name))),
+            crate::looks::icon_of(name).unwrap_or_else(crate::icons::folder),
+            set(Rc::new(move |l: Look| Look { icon: Some(name), ..l })),
+        ));
+    }
+    icons[1].apart = true;
+    let mut children = vec![
+        Action::menu(string_resource(Res::string::customize_color()), crate::icons::swatches(), colors),
+        Action::menu(string_resource(Res::string::customize_icon()), crate::icons::sparkles(), icons),
+    ];
+    if !now.is_plain() {
+        children.push(Action::item(string_resource(Res::string::customize_reset()), crate::icons::close(), set(Rc::new(|_| Look::default()))).apart());
+    }
+    Action::menu(string_resource(Res::string::action_customize()), crate::icons::palette(), children)
+}
+
+/// A folder color's name, as the menu says it.
+fn color_name(name: &str) -> StringResource {
+    match name {
+        "red" => Res::string::color_red(),
+        "orange" => Res::string::color_orange(),
+        "yellow" => Res::string::color_yellow(),
+        "green" => Res::string::color_green(),
+        "teal" => Res::string::color_teal(),
+        "blue" => Res::string::color_blue(),
+        "purple" => Res::string::color_purple(),
+        "pink" => Res::string::color_pink(),
+        _ => Res::string::color_gray(),
+    }
+}
+
+/// A folder icon's name, as the menu says it.
+fn icon_name(name: &str) -> StringResource {
+    match name {
+        "star" => Res::string::icon_star(),
+        "heart" => Res::string::icon_heart(),
+        "briefcase" => Res::string::icon_briefcase(),
+        "code" => Res::string::icon_code(),
+        "camera" => Res::string::icon_camera(),
+        "music" => Res::string::icon_music(),
+        "image" => Res::string::icon_image(),
+        "film" => Res::string::icon_film(),
+        "book" => Res::string::icon_book(),
+        "download" => Res::string::icon_download(),
+        "gamepad" => Res::string::icon_gamepad(),
+        "globe" => Res::string::icon_globe(),
+        "lock" => Res::string::icon_lock(),
+        "cloud" => Res::string::icon_cloud(),
+        "home" => Res::string::icon_home(),
+        _ => Res::string::icon_user(),
+    }
 }
 
 /// The phone's row of what is done to the selection most (the menus' floating toolbar's: opened, cut, copied, put in
@@ -2369,8 +2587,9 @@ fn SelectionBar(act: Act) {
     );
 }
 
-/// What can be done in the folder shown, on its empty space: something pasted into it, all of it selected, its path
-/// copied.
+/// What can be done in the folder shown, on its empty space: something made in it (a folder, a text file, an empty
+/// file, a link to a file or a folder), something pasted into it, all of it selected, its path copied, its
+/// properties.
 #[kompozable]
 fn folder_actions(act: &Act) -> Vec<Action> {
     let (here, order) = {
@@ -2378,26 +2597,48 @@ fn folder_actions(act: &Act) -> Vec<Action> {
         let tab = tabs.active();
         (tab.path().to_path_buf(), tab.shown().iter().map(|e| e.path.clone()).collect::<Vec<_>>())
     };
+    // (a folder of the disk's own: not a list, a trash's, a device's)
+    let own = !crate::tabs::is_page(&here) && act.trash_at(&here).is_none() && !crate::konrul::is_remote(&here);
     let mut list = Vec::new();
+    if own {
+        let asking = |naming: Naming| -> Rc<dyn Fn()> {
+            let asking = act.asking.clone();
+            Rc::new(move || asking.set(Some(Asking::Name(naming.clone()))))
+        };
+        let mut made = vec![
+            Action::item(string_resource(Res::string::new_folder()), crate::icons::folder_plus(), asking(Naming::Folder(here.clone()))),
+            Action::item(string_resource(Res::string::new_text()), crate::icons::text(), asking(Naming::File { dir: here.clone(), text: true })),
+            Action::item(string_resource(Res::string::new_empty()), crate::icons::file_plus(), asking(Naming::File { dir: here.clone(), text: false })),
+        ];
+        // (a link: where the system has them — not a phone's shared storage)
+        if cfg!(unix) && !cfg!(target_os = "android") {
+            for (label, dir) in [(string_resource(Res::string::new_link_file()), false), (string_resource(Res::string::new_link_folder()), true)] {
+                let (act, here) = (act.clone(), here.clone());
+                made.push(Action::item(label, crate::icons::link(), Rc::new(move || act.make_link(&here, dir))));
+            }
+            made[3].apart = true;
+        }
+        list.push(Action::menu(string_resource(Res::string::menu_new()), crate::icons::add(), made));
+    }
     if !crate::tabs::is_page(&here) {
         let paster = act.clone();
-        list.push(Action { label: string_resource(Res::string::action_paste()), icon: crate::icons::paste(), button: false, bar: false, run: Rc::new(move || {
+        list.push(Action::item(string_resource(Res::string::action_paste()), crate::icons::paste(), Rc::new(move || {
             paster.paste();
-        }) });
+        })).apart());
     }
     if !order.is_empty() {
         let order = Rc::new(order);
-        list.push(Action {
-            label: string_resource(Res::string::action_select_all()),
-            icon: crate::icons::select_all(),
-            button: false,
-            bar: false,
-            run: act.on(move |t: &mut Tabs| t.active_mut().select_all(&order)),
-        });
+        list.push(Action::item(string_resource(Res::string::action_select_all()), crate::icons::select_all(), act.on(move |t: &mut Tabs| t.active_mut().select_all(&order))));
     }
-    if !crate::tabs::is_page(&here) && act.trash_at(&here).is_none() && !crate::konrul::is_remote(&here) {
-        let (act, here) = (act.clone(), here.clone());
-        list.push(Action { label: string_resource(Res::string::details_copy_path()), icon: crate::icons::link(), button: false, bar: false, run: Rc::new(move || act.copy_path(&here)) });
+    if own {
+        let (copier, copied) = (act.clone(), here.clone());
+        list.push(Action::item(string_resource(Res::string::details_copy_path()), crate::icons::link(), Rc::new(move || copier.copy_path(&copied))).apart());
+        if !act.compact {
+            let (asking, here) = (act.asking.clone(), here.clone());
+            list.push(Action::item(string_resource(Res::string::action_properties()), crate::icons::info(), Rc::new(move || {
+                asking.set(Some(Asking::Properties(vec![here.clone()])));
+            })).apart());
+        }
     }
     list
 }
@@ -2417,20 +2658,65 @@ fn EntryMenu(open: MutableState<bool>, at: Offset, entry: Entry, act: Act) {
 #[kompozable]
 fn MenuAt(open: MutableState<bool>, at: Offset, actions: Vec<Action>) {
     let density = LocalDensity.current();
+    // (a menu of an item's own shown in its place, the way back to the one it is in first)
+    let inside = remember(|| mutable_state_of(Vec::<usize>::new()));
     Box(modifier = Modifier.align(Alignment::TopStart).offset(density.to_dp(at.x), density.to_dp(at.y)), content = move || {
-        let closer = open.clone();
+        let closer = {
+            let (open, inside) = (open.clone(), inside.clone());
+            move || {
+                inside.set(Vec::new());
+                open.set(false);
+            }
+        };
         let (glass, frost) = crate::look::menu_glass();
-        let (open, actions) = (open.clone(), actions.clone());
-        DropdownMenu(open.get(), modifier = glass, container_color = frost, shape = crate::look::menu_shape(), border = crate::look::menu_edge(), on_dismiss_request = move || closer.set(false), content = move || {
-            for action in actions.iter() {
-                let (open, run, label, icon) = (open.clone(), action.run.clone(), action.label.clone(), action.icon.clone());
+        let (open, actions, inside) = (open.clone(), actions.clone(), inside.clone());
+        let close = closer.clone();
+        DropdownMenu(open.get(), modifier = glass, container_color = frost, shape = crate::look::menu_shape(), border = crate::look::menu_edge(), on_dismiss_request = move || closer(), content = move || {
+            let path = inside.get();
+            let mut shown: &[Action] = &actions;
+            let mut title = None;
+            for &i in &path {
+                let Some(action) = shown.get(i) else { break };
+                title = Some(action.label.clone());
+                shown = &action.children;
+            }
+            if let Some(title) = title {
+                let inside = inside.clone();
+                DropdownMenuItem(
+                    text = move || Text(title.clone(), style = MaterialTheme::typography().title_small),
+                    on_click = move || {
+                        let mut path = inside.get();
+                        path.pop();
+                        inside.set(path);
+                    },
+                    leading_icon = Some(Rc::new(|| VectorIcon(crate::icons::arrow_back(), None)) as Rc<dyn Fn()>),
+                );
+                HorizontalDivider();
+            }
+            for (index, action) in shown.iter().enumerate() {
+                if action.apart {
+                    HorizontalDivider();
+                }
+                let (close, run, label, icon, swatch) = (close.clone(), action.run.clone(), action.label.clone(), action.icon.clone(), action.swatch);
+                let opens = !action.children.is_empty();
+                let inside = inside.clone();
                 DropdownMenuItem(
                     text = move || Text(label.clone()),
                     on_click = move || {
-                        open.set(false);
+                        if opens {
+                            let mut path = inside.get();
+                            path.push(index);
+                            inside.set(path);
+                            return;
+                        }
+                        close();
                         run();
                     },
-                    leading_icon = Some(Rc::new(move || VectorIcon(icon.clone(), None)) as Rc<dyn Fn()>),
+                    leading_icon = Some(Rc::new(move || match swatch {
+                        Some(color) => Box(modifier = Modifier.size(24.dp()).padding(4.dp()).background(color, Arc::new(CircleShape))),
+                        None => VectorIcon(icon.clone(), None),
+                    }) as Rc<dyn Fn()>),
+                    trailing_icon = opens.then(|| Rc::new(|| VectorIcon(crate::icons::chevron_right(), None)) as Rc<dyn Fn()>),
                 );
             }
         });
@@ -2491,10 +2777,19 @@ fn up_bare(tabs: &mut Tabs) {
 }
 
 /// An entry's icon's colour: its type's, a folder's the theme's primary, an unknown kind's grey.
-fn tint_of(entry: &Entry, colors: ColorScheme) -> Color {
+/// An entry's icon: a folder's own where it was given one.
+fn entry_icon(entry: &Entry, look: Look) -> ImageVector {
+    if entry.is_dir_like() && let Some(icon) = look.vector() {
+        return icon;
+    }
+    icon_of(entry)
+}
+
+/// The color an entry's icon is drawn in: a folder's own where it was given one, else the theme's.
+fn tint_of(entry: &Entry, colors: ColorScheme, look: Look) -> Color {
     let kind = crate::thumbs::type_of(entry);
     if kind == kompoz::file_icons::FileType::Folder {
-        return colors.primary;
+        return look.tint().unwrap_or(colors.primary);
     }
     crate::thumbs::tint_of(kind, colors.surface.luminance() < 0.5).unwrap_or(colors.on_surface_variant)
 }
@@ -2504,7 +2799,7 @@ fn tint_of(entry: &Entry, colors: ColorScheme) -> Color {
 /// more); then what is known of it: what it is, its size or how many entries it shows, where a link leads, where it
 /// is.
 #[kompozable]
-fn DetailsPanel(entry: Entry, show_hidden: bool, act: Option<Act>, compact: bool) {
+fn DetailsPanel(entry: Entry, look: Look, show_hidden: bool, act: Option<Act>, compact: bool) {
     let colors = MaterialTheme::color_scheme();
     let scroll = remember_scroll_state();
     let folder = entry.is_dir_like();
@@ -2530,7 +2825,7 @@ fn DetailsPanel(entry: Entry, show_hidden: bool, act: Option<Act>, compact: bool
         modifier = panel_frame(compact).vertical_scroll(&scroll).padding(20.dp()),
         horizontal_alignment = Alignment::CenterHorizontally,
         content = move || {
-            Preview(entry.clone());
+            Preview(entry.clone(), look);
             Text(
                 entry.name.clone(),
                 max_lines = 3,
@@ -2580,18 +2875,18 @@ fn DetailsPanel(entry: Entry, show_hidden: bool, act: Option<Act>, compact: bool
 /// The details panel's picture: a picture file's preview, rounded, as wide as the panel (its icon big while it is read,
 /// or if it can't be); any other entry's icon big.
 #[kompozable]
-fn Preview(entry: Entry) {
+fn Preview(entry: Entry, look: Look) {
     let area = Modifier.fill_max_width().padding_sides(bottom = 16.dp()).height_in(max = 240.dp());
-    Picture(entry, Modifier.padding_hv(0.dp(), 12.dp()).size(96.dp()), area, Modifier.clip(RoundedCornerShape(16.dp())), ContentScale::Fit, true);
+    Picture(entry, look, Modifier.padding_hv(0.dp(), 12.dp()).size(96.dp()), area, Modifier.clip(RoundedCornerShape(16.dp())), ContentScale::Fit, true);
 }
 
 /// A picture file shown in `area` (`image` its own modifier, `scale` how it fills it), its icon (`icon` its modifier)
 /// while it is read or if it can't be; any other entry's icon alone.
 #[kompozable]
-fn Picture(entry: Entry, icon: Modifier, area: Modifier, image: Modifier, scale: ContentScale, whole: bool) {
+fn Picture(entry: Entry, look: Look, icon: Modifier, area: Modifier, image: Modifier, scale: ContentScale, whole: bool) {
     let colors = MaterialTheme::color_scheme();
     let thumb = crate::thumbs::thumb_of(&entry);
-    let (big, tint) = (crate::thumbs::icon_of(&entry), tint_of(&entry, colors));
+    let (big, tint) = (entry_icon(&entry, look), tint_of(&entry, colors, look));
     let draw_icon = move || {
         VectorIcon(big.clone(), None, modifier = icon.clone(), tint = tint);
     };
@@ -2715,8 +3010,11 @@ fn Panel(act: Act, show_hidden: bool) {
     };
     let compact = act.compact;
     match selected.len() {
-        0 => DetailsPanel(raf_vfs::entry_of(act.tabs.borrow().active().path()), show_hidden, None, compact),
-        1 => DetailsPanel(selected[0].clone(), show_hidden, Some(act.clone()), compact),
+        0 => {
+            let here = act.tabs.borrow().active().path().to_path_buf();
+            DetailsPanel(raf_vfs::entry_of(&here), act.looks.of(&here), show_hidden, None, compact)
+        }
+        1 => DetailsPanel(selected[0].clone(), act.looks.of(&selected[0].path), show_hidden, Some(act.clone()), compact),
         _ => SelectionPanel(selected, compact),
     }
 }
@@ -3005,7 +3303,7 @@ fn TrashRow(item: Trashed, selected: bool, act: Act, cx: ListCx) {
                 }
             }
         });
-        VectorIcon(icon_of(&entry), None, modifier = Modifier.size(20.dp()), tint = tint_of(&entry, colors));
+        VectorIcon(icon_of(&entry), None, modifier = Modifier.size(20.dp()), tint = tint_of(&entry, colors, Look::default()));
         let name = shown_name.clone();
         CutName(shown_name.clone(), Modifier.weight(1.0).padding_sides(start = 12.dp(), end = 12.dp()), move |modifier, on_layout| {
             Text(name.clone(), max_lines = 1, overflow = TextOverflow::Ellipsis, modifier = modifier, on_text_layout = on_layout);
@@ -3076,6 +3374,8 @@ fn ErasingDialog(erasing: MutableState<Option<Erasing>>, act: Act) {
 fn AskingDialog(act: Act) {
     let Some(asked) = act.asking.get() else { return };
     let (title, text, confirm) = match &asked {
+        Asking::Name(naming) => return asks::NameDialog(act.clone(), naming.clone()),
+        Asking::Properties(paths) => return asks::PropertiesDialog(act.clone(), paths.clone()),
         Asking::Trash(paths) => (
             string_resource(Res::string::trash_ask_title()),
             string_resource_formatted(Res::string::trash_ask_text(), &[&what(paths)]),
@@ -3107,6 +3407,7 @@ fn AskingDialog(act: Act) {
                             act.put_in_trash(paths);
                         }
                         Asking::Delete(paths) => act.delete(paths),
+                        Asking::Name(_) | Asking::Properties(_) => {}
                     }
                 }, content = move || Text(confirm.clone()));
             }

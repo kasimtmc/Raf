@@ -112,6 +112,22 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
         })
     };
     let marks = Marks { list: Rc::new(marked), set: mark };
+    // The folders given a color or an icon of their own (kept across restarts: `settings`).
+    let customized = remember(|| mutable_state_of(Vec::<(PathBuf, crate::looks::Look)>::new()));
+    let looks = {
+        let set: Rc<dyn Fn(PathBuf, crate::looks::Look)> = {
+            let customized = customized.clone();
+            Rc::new(move |path: PathBuf, look: crate::looks::Look| {
+                let mut list = customized.get();
+                list.retain(|(p, _)| *p != path);
+                if !look.is_plain() {
+                    list.push((path, look));
+                }
+                customized.set(list);
+            })
+        };
+        crate::looks::Looks { map: Rc::new(customized.get().into_iter().collect()), set }
+    };
     // The tabs (a folder asked for from outside opens in the tab shown).
     let tabs = remember({
         let start = tops.first().map(|t| t.path.clone()).or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("/"));
@@ -270,11 +286,12 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
     let store = remember(|| preferences_data_store(crate::settings::STORE));
     let loaded = remember(|| mutable_state_of(false));
     LaunchedEffect((), {
-        let (store, loaded, bookmarks, picked, tabs, volumes, set_view, prefs) =
-            (store.clone(), loaded.clone(), bookmarks.clone(), picked.clone(), tabs.clone(), volumes.clone(), set_view.clone(), prefs.clone());
+        let (store, loaded, bookmarks, picked, tabs, volumes, set_view, prefs, customized) =
+            (store.clone(), loaded.clone(), bookmarks.clone(), picked.clone(), tabs.clone(), volumes.clone(), set_view.clone(), prefs.clone(), customized.clone());
         async move {
             let kept = crate::settings::read(&store.data().first().await);
             bookmarks.set(kept.bookmarks);
+            customized.set(kept.looks);
             picked.set(kept.picked);
             prefs.set(kept.prefs);
             let shared = shared_storage(&volumes.get());
@@ -297,12 +314,13 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
         }
     });
     KeepSettings(store, loaded.get(), version.clone(), {
-        let (bookmarks, picked, view, tabs, prefs) = (bookmarks.clone(), picked.clone(), view.clone(), tabs.clone(), prefs.clone());
+        let (bookmarks, picked, view, tabs, prefs, customized) = (bookmarks.clone(), picked.clone(), view.clone(), tabs.clone(), prefs.clone(), customized.clone());
         Rc::new(move || {
             let (show_hidden, sort) = view.get();
             let tabs = tabs.borrow();
             crate::settings::Settings {
                 bookmarks: bookmarks.get(),
+                looks: customized.get(),
                 picked: picked.get(),
                 grants: crate::content::grant_uris(),
                 show_hidden,
@@ -323,7 +341,7 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
         if !access.get() {
             AccessCard(ask.clone(), pick.clone());
         }
-        let (tops, version, marks, tabs, ops, set_view, prefs) = (tops.clone(), version.clone(), marks.clone(), tabs.clone(), ops.clone(), set_view.clone(), prefs.clone());
+        let (tops, version, marks, looks, tabs, ops, set_view, prefs) = (tops.clone(), version.clone(), marks.clone(), looks.clone(), tabs.clone(), ops.clone(), set_view.clone(), prefs.clone());
         BoxWithConstraints(modifier = Modifier.fill_max_size(), content = move |room: &BoxWithConstraintsScope| {
             // (a computer's window is always the full layout: SmoothScaling keeps it from getting narrower than it needs;
             // a phone's by the window's own width, not the room given: where the wide layout needs more than the
@@ -334,7 +352,7 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
             let _ = version.get();
             let selected = tabs.borrow().active().selection.clone();
             FlingAnswer(selected.iter().map(|p| kompoz::ui::clipboard::file_uri(&p.to_string_lossy())).collect());
-            crate::desktop::Desktop(tabs.clone(), tops.clone(), show_hidden, sort, set_view.clone(), marks.clone(), version.clone(), ops.clone(), prefs.clone(), compact);
+            crate::desktop::Desktop(tabs.clone(), tops.clone(), show_hidden, sort, set_view.clone(), marks.clone(), looks.clone(), version.clone(), ops.clone(), prefs.clone(), compact);
         });
     });
 }

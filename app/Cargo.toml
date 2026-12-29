@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kompoz = { workspace = true, features = ["material3", "resources", "storage-volumes", "filekit", "json", "single-instance", "datastore", "scaling", "broadcast", "wallpaper-color-scheme", "coil", "file-icons", "pdf", "audio-tags", "media"] }
+raf-archive.workspace = true
 raf-ops.workspace = true
 raf-update.workspace = true
 raf-vfs.workspace = true

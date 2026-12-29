@@ -61,7 +61,13 @@ impl Running {
         let running = Running::default();
         let worker = running.clone();
         std::thread::spawn(move || {
-            let ran = if crate::konrul::involves(&job) { crate::konrul::run_job(&job, &worker) } else { raf_ops::run(&job, &worker) };
+            let ran = if job.kind.compresses() {
+                raf_archive::compress(&job, &worker)
+            } else if crate::konrul::involves(&job) {
+                crate::konrul::run_job(&job, &worker)
+            } else {
+                raf_ops::run(&job, &worker)
+            };
             let end = match ran {
                 Ok(report) => Ended::Done(report),
                 Err(Failure::Cancelled) => Ended::Cancelled,

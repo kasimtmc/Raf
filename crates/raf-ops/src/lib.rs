@@ -14,19 +14,30 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-/// Copying or moving.
+/// Copying or moving; or compressing into an archive (`raf-archive` runs those).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Copy,
     Move,
+    /// Into a zip.
+    Zip,
+    /// Into a tar compressed with gzip.
+    TarGz,
 }
 
-/// An operation: entries copied or moved into a folder.
+impl Kind {
+    /// Whether it makes an archive.
+    pub fn compresses(self) -> bool {
+        matches!(self, Kind::Zip | Kind::TarGz)
+    }
+}
+
+/// An operation: entries copied or moved into a folder, or compressed into an archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub kind: Kind,
     pub sources: Vec<PathBuf>,
-    /// The folder they go into.
+    /// The folder they go into; a compression's archive, its whole path.
     pub target: PathBuf,
 }
 

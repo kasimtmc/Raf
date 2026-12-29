@@ -1,4 +1,5 @@
-//! What Raf keeps across restarts, in the app's preferences store (`settings`): the bookmarks, the folders picked in
+//! What Raf keeps across restarts, in the app's preferences store (`settings`): the bookmarks, the folders' own colors
+//! and icons (`looks`), the folders picked in
 //! the system's picker (on a phone, those of its storage as the accesses the picker gave), how folders are shown (hidden files, the order), and on a wide screen the view (list,
 //! details or grid), the details panel and whether the places are narrowed, and the Settings page's theme and
 //! whether Delete asks before the trash.
@@ -14,6 +15,8 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub bookmarks: Vec<PathBuf>,
+    /// The folders given a color or an icon of their own (`looks`).
+    pub looks: Vec<(PathBuf, crate::looks::Look)>,
     pub picked: Vec<PathBuf>,
     /// The accesses to folders of the phone's storage picked (their trees' URIs).
     pub grants: Vec<String>,
@@ -81,6 +84,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             bookmarks: Vec::new(),
+            looks: Vec::new(),
             picked: Vec::new(),
             grants: Vec::new(),
             show_hidden: false,
@@ -98,6 +102,7 @@ impl Default for Settings {
 pub const STORE: &str = "settings";
 
 const BOOKMARKS: &str = "bookmarks";
+const LOOKS: &str = "folder_looks";
 const PICKED: &str = "picked";
 const GRANTS: &str = "grants";
 const SHOW_HIDDEN: &str = "show_hidden";
@@ -122,6 +127,7 @@ pub fn read(prefs: &Preferences) -> Settings {
     let paths = |name: &str| text(name).map(|t| paths_of(&t)).unwrap_or_default();
     Settings {
         bookmarks: paths(BOOKMARKS),
+        looks: text(LOOKS).map(|t| crate::looks::looks_of(&t)).unwrap_or_default(),
         picked: paths(PICKED),
         grants: text(GRANTS).map(|t| t.split('\0').filter(|u| !u.is_empty()).map(str::to_string).collect()).unwrap_or_default(),
         show_hidden: flag(SHOW_HIDDEN, d.show_hidden),
@@ -159,6 +165,7 @@ pub fn write(settings: &Settings, prefs: &mut MutablePreferences) {
     flag(WALLPAPER, settings.prefs.wallpaper);
     let mut text = |name: &str, value: String| prefs.set(&string_preferences_key(name), value);
     text(BOOKMARKS, text_of(&settings.bookmarks));
+    text(LOOKS, crate::looks::text_of(&settings.looks));
     text(PICKED, text_of(&settings.picked));
     text(GRANTS, settings.grants.join("\0"));
     text(SORT_KEY, sort_key_name(settings.sort.key).to_string());
@@ -225,6 +232,7 @@ mod tests {
     fn settings_go_through_the_store_as_they_were() {
         let settings = Settings {
             bookmarks: vec![PathBuf::from("/home/k/Belgeler"), PathBuf::from("/home/k/Müzik/Eski şarkılar")],
+            looks: vec![(PathBuf::from("/home/k/Müzik"), crate::looks::Look { color: Some("purple"), icon: Some("music") })],
             picked: vec![PathBuf::from("content://com.google.android.apps.docs.storage/tree/acc%3D1")],
             grants: vec!["content://com.android.externalstorage.documents/tree/primary%3ADCIM".to_string()],
             show_hidden: true,

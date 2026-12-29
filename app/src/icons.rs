@@ -52,7 +52,45 @@ macro_rules! icons {
                 icon($file, include_str!(concat!("../icons/coolicons/", $file, ".svg")))
             }
         )*
+
+        /// The SVG of the icon kept as `file`.
+        fn svg_of(file: &str) -> Option<&'static str> {
+            match file {
+                $($file => Some(include_str!(concat!("../icons/coolicons/", $file, ".svg"))),)*
+                _ => None,
+            }
+        }
     };
+}
+
+thread_local! {
+    /// The folders with an icon on them made so far, by the icon's file.
+    static BADGED: RefCell<HashMap<&'static str, ImageVector>> = RefCell::new(HashMap::new());
+}
+
+/// A folder with the icon kept as `file` on it, half as big, on its body (a folder given an icon of its own: still a
+/// folder); none for an icon not kept.
+pub fn badged_folder(file: &'static str) -> Option<ImageVector> {
+    let badge = svg_of(file)?;
+    let folder = svg_of("folder")?;
+    Some(BADGED.with(|made| {
+        made.borrow_mut()
+            .entry(file)
+            .or_insert_with(|| {
+                let mut builder = ImageVectorBuilder::new(24.dp(), 24.dp(), 24.0, 24.0);
+                for (alpha, d) in paths_of(folder) {
+                    named_args!(builder.add_path(add_path_nodes(&d), fill = Some(SolidColor(Color::Black)), fill_alpha = alpha));
+                }
+                // (on the folder's body, below its tab: 6 to 18 across, 8.5 to 20.5 down)
+                named_args!(builder.add_group(pivot_x = 12.0, pivot_y = 12.0, scale_x = 0.5, scale_y = 0.5, translation_y = 2.5));
+                for (alpha, d) in paths_of(badge) {
+                    named_args!(builder.add_path(add_path_nodes(&d), fill = Some(SolidColor(Color::Black)), fill_alpha = alpha.max(0.85)));
+                }
+                builder.clear_group();
+                builder.build()
+            })
+            .clone()
+    }))
 }
 
 icons! {
@@ -65,14 +103,19 @@ icons! {
     audio = "file-music-note";
     book = "book";
     box_3d = "box";
+    briefcase = "briefcase";
     calendar = "calendar";
+    camera = "camera";
     captions = "captions";
     caret_down = "caret-down";
     check = "check";
     chevron_down = "chevron-down";
     chevron_left = "chevron-left";
+    chevron_right = "chevron-right";
     close = "close";
+    cloud = "cloud";
     code = "file-code";
+    code_brackets = "code";
     contacts = "contacts";
     copy = "copy";
     copy_check = "copy-check";
@@ -83,12 +126,17 @@ icons! {
     download = "download";
     external = "external-link";
     file = "file";
+    file_plus = "file-plus";
     film = "film";
     folder = "folder";
     folder_open = "folder-open";
+    folder_plus = "folder-plus";
     font = "font";
+    gamepad = "gamepad";
+    globe = "globe";
     grid = "grid";
     hard_drive = "hard-drive";
+    heart = "heart";
     history = "history";
     home = "house";
     image = "image";
@@ -97,14 +145,17 @@ icons! {
     key = "key";
     link = "link";
     list = "list-unordered";
+    lock = "lock";
     mail = "mail";
     menu = "menu";
     mobile = "mobile";
     more = "more-vertical";
     music = "music-note";
     network = "network";
+    palette = "palette";
     paste = "paste";
     pdf = "file-pdf";
+    pencil = "pencil";
     play = "circle-play";
     presentation = "file-presentation";
     rows = "rows";
@@ -112,14 +163,17 @@ icons! {
     search = "search";
     select_all = "square-dashed";
     settings = "settings";
+    sparkles = "sparkles";
     spreadsheet = "file-spreadsheet";
     star = "star";
+    swatches = "swatches";
     tab = "window";
     terminal = "terminal";
     text = "file-text";
     trash = "trash";
     trash_forever = "trash-close";
     usb = "usb";
+    user = "user";
     video = "file-play";
     vinyl = "vinyl";
 }

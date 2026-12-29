@@ -154,7 +154,11 @@ pub(crate) fn OpsBar(ops: Ops) {
     } else {
         0.0
     };
-    let doing = string_resource(if status.kind == Kind::Copy { Res::string::ops_copying() } else { Res::string::ops_moving() });
+    let doing = string_resource(match status.kind {
+        Kind::Copy => Res::string::ops_copying(),
+        Kind::Move => Res::string::ops_moving(),
+        Kind::Zip | Kind::TarGz => Res::string::ops_compressing(),
+    });
     let title = match &p.current {
         Some(path) => format!("{doing}: {}", name_of(path)),
         None => doing,

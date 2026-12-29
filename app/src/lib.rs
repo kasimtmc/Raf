@@ -10,6 +10,8 @@ pub mod konrul;
 mod opsview;
 pub mod icons;
 pub mod look;
+pub mod looks;
+pub mod making;
 pub mod thumbs;
 pub mod recent;
 pub mod format;
