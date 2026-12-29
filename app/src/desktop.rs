@@ -2358,6 +2358,9 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
     }
     if !remote && entry.kind != Kind::Other {
         list.push(compress_menu(act));
+        if let Some(send) = konrul_menu(act) {
+            list.push(send);
+        }
     }
     // (more than one selected: those that are folders given it, as it is chosen)
     if !remote && entry.is_dir_like() {
@@ -2440,6 +2443,34 @@ fn compress_menu(act: &Act) -> Action {
             as_kind(string_resource(Res::string::compress_tar_gz()), raf_ops::Kind::TarGz),
         ],
     )
+}
+
+/// Send with Konrul: the entries the menu is for sent to one of the devices paired with Konrul that are online
+/// (none while Konrul isn't running, or no device is: then not there). Konrul shows the transfer; what went wrong
+/// asking for it is told.
+#[kompozable]
+fn konrul_menu(act: &Act) -> Option<Action> {
+    let devices: Vec<_> = crate::konrul::known_devices().into_iter().filter(|d| d.online).collect();
+    if devices.is_empty() {
+        return None;
+    }
+    let children = devices
+        .into_iter()
+        .map(|device| {
+            let icon = if device.is_phone() { crate::icons::mobile() } else { crate::icons::desktop() };
+            let act = act.clone();
+            Action::item(device.name.clone(), icon, Rc::new(move || {
+                let (paths, id, ops) = (act.chosen(), device.id.clone(), act.ops.clone());
+                act.scope.launch(async move {
+                    let sent = with_context_background(Dispatchers::IO, move || async move { crate::konrul::send_to(&id, &paths) }).await;
+                    if let Err(code) = sent {
+                        ops.tell(format!("konrul:{code}"));
+                    }
+                });
+            }))
+        })
+        .collect();
+    Some(Action::menu(string_resource(Res::string::send_with_konrul()), crate::icons::network(), children))
 }
 
 /// Customize: the folders the menu is for given a color, an icon of their own, or their own taken back (`entry` the

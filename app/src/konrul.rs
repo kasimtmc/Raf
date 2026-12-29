@@ -235,6 +235,19 @@ pub fn remember_devices(devices: &[Device]) {
     *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = devices.to_vec();
 }
 
+/// The devices kept as known, as they were last read.
+pub fn known_devices() -> Vec<Device> {
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Files and folders here sent to device `id` by Konrul (it shows the transfer, and its user may have to accept it):
+/// the transfer's id.
+pub fn send_to(id: &str, paths: &[PathBuf]) -> Result<String, Error> {
+    let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let result = request("send", json_of!({ "device": id, "paths": paths }))?;
+    Ok(text(&result["transfer_id"]))
+}
+
 /// A device's name, if it is known.
 pub fn device_name(id: &str) -> Option<String> {
     KNOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|d| d.id == id).map(|d| d.name.clone())

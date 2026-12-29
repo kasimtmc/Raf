@@ -222,4 +222,5 @@
     <string name="props_permissions">Permissions</string>
     <string name="new_text_title">New text file</string>
     <string name="new_empty_title">New empty file</string>
+    <string name="send_with_konrul">Send with Konrul</string>
 </resources>
