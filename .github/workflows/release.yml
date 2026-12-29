@@ -66,7 +66,8 @@ jobs:
         with: { name: android, path: dist/*.apk, if-no-files-found: error, retention-days: 7 }
 
   linux:
-    runs-on: ubuntu-24.04
+    # the oldest Ubuntu LTS still supported, glibc 2.35: what is made here runs on it and newer (the Flatpak anywhere)
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with: { path: Raf }
