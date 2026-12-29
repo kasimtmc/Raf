@@ -8,6 +8,7 @@ published as a pre-release, any other as the latest release.
 |---|---|---|
 | `android` | Ubuntu 24.04 | `raf-<v>-android-arm64.apk` |
 | `linux` | Ubuntu 24.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage`, `.flatpak`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
+| `arch` | Arch Linux (container) | `raf-bin-<v>-1-x86_64.pkg.tar.zst` (for `pacman -U`): the AUR package built by makepkg |
 | `release` | Ubuntu 24.04 | the release with the files and `SHA256SUMS` |
 
 Built on Ubuntu 24.04, the Linux program wants glibc 2.39 or newer (the Flatpak brings its own).

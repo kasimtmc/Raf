@@ -34,8 +34,8 @@ Dosyalar [Sürümler sayfasında](https://github.com/kasimtmc/Raf/releases).
   Konrul'un anahtarıyla imzalı; bu yüzden buradan kurulmuş bir Raf'ı günceller ve Konrul'la konuşur. Başka bir
   anahtarla derlenmiş olanın önce kaldırılması gerekir.
 - **Linux** (x86_64, glibc 2.39 ya da daha yenisi: Ubuntu 24.04, Debian 13, Fedora 40 ve sonrası, Arch; Flatpak için
-  herhangi bir dağıtım): AppImage, Flatpak (`flatpak install --user raf-<sürüm>-linux-x86_64.flatpak`), .deb, .rpm
-  ya da .tar.gz (nasıl yerleştirileceğini içindeki `README.txt` anlatır). Vulkan ile, bilgisayarın kendi sürücüsüyle
+  herhangi bir dağıtım): AppImage, Flatpak (`flatpak install --user raf-<sürüm>-linux-x86_64.flatpak`), .deb, .rpm,
+  Arch paketi (`sudo pacman -U raf-bin-<sürüm>-1-x86_64.pkg.tar.zst`) ya da .tar.gz (nasıl yerleştirileceğini içindeki `README.txt` anlatır). Vulkan ile, bilgisayarın kendi sürücüsüyle
   çizer.
 - Diğer cihazlarınızın dosyaları için her cihazda [Konrul](https://github.com/kasimtmc/Konrul);
   [Sergi](https://github.com/kasimtmc/Sergi) ve [Tını](https://github.com/kasimtmc/Tini) kuruluysa onların resimlerini,

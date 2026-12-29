@@ -1,4 +1,5 @@
-# Release builds: Android (APK) and Linux (.tar.gz, AppImage, .deb, .rpm, Flatpak, the AUR's PKGBUILD). A version
+# Release builds: Android (APK) and Linux (.tar.gz, AppImage, .deb, .rpm, Flatpak, Arch's .pkg.tar.zst, the AUR's
+# PKGBUILD). A version
 # tag (v0.1.0, matching VERSION) publishes the release with them and its notes (docs/releases/<tag>.md), nothing left
 # to do by hand; a tag with a suffix (v0.2.0-beta.1) is published as a pre-release. Run it from the Actions tab to only
 # build the files.
@@ -100,10 +101,31 @@ jobs:
           grep -q "releases/download/v$version/" files/raf-$version-PKGBUILD
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: files/*, if-no-files-found: error, retention-days: 7 }
+      # (the AUR package's folder, its PKGBUILD beside the .tar.gz it installs: the arch job builds it)
+      - uses: actions/upload-artifact@v4
+        with: { name: aur, path: dist/raf-*-linux-x86_64-aur/, if-no-files-found: error, retention-days: 7 }
+
+  arch:
+    # Arch's package, for pacman -U: the AUR package built by makepkg (which won't run as root) on Arch itself
+    needs: linux
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: aur, path: aur }
+      - name: Package
+        run: |
+          pacman -Syu --noconfirm --needed base-devel
+          useradd -m builder
+          chown -R builder aur
+          su builder -c 'cd aur && PKGDEST=$PWD/out makepkg -f -d --noconfirm --noprogressbar'
+          ls aur/out/*.pkg.tar.zst
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: aur/out/*.pkg.tar.zst, if-no-files-found: error, retention-days: 7 }
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, linux]
+    needs: [android, linux, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -119,7 +141,8 @@ jobs:
           tag=${GITHUB_REF_NAME}
           [ "$tag" = "v$version" ] || { echo "Tag $tag does not match VERSION $version" >&2; exit 1; }
           mkdir files
-          find artifacts -type f -exec cp {} files/ \;
+          # (the AUR's folder is the arch job's: its PKGBUILD is in the linux artifact, its .tar.gz too)
+          find artifacts -type f ! -path 'artifacts/aur/*' -exec cp {} files/ \;
           (cd files && sha256sum * > SHA256SUMS)
           notes=docs/releases/$tag.md
           [ -f "$notes" ] || notes=/dev/null

@@ -35,7 +35,7 @@ The files are on the [Releases page](https://github.com/kasimtmc/Raf/releases).
   uninstalled first.
 - **Linux** (x86_64, glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later, Arch; any distribution for
   the Flatpak): the AppImage, the Flatpak (`flatpak install --user raf-<version>-linux-x86_64.flatpak`), the .deb, the
-  .rpm, or the .tar.gz (its `README.txt` tells how to put it in place). It draws with Vulkan, through the computer's
+  .rpm, Arch's package (`sudo pacman -U raf-bin-<version>-1-x86_64.pkg.tar.zst`), or the .tar.gz (its `README.txt` tells how to put it in place). It draws with Vulkan, through the computer's
   own driver.
 - [Konrul](https://github.com/kasimtmc/Konrul), on each device, for your other devices' files;
   [Sergi](https://github.com/kasimtmc/Sergi) and [Tını](https://github.com/kasimtmc/Tini) open their pictures, videos
