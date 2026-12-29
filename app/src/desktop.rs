@@ -9,6 +9,7 @@ use crate::thumbs::icon_of;
 use crate::ui::{CutName, Marks, Tip, top_icon};
 use crate::{Res, format};
 use kompoz::prelude::*;
+use kompoz::window_frame::WindowTitleBar;
 use raf_vfs::{Entry, Kind, Sort, SortKey};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
