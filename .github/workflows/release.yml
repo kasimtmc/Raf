@@ -120,7 +120,7 @@ jobs:
           mkdir out
           chown -R builder aur out
           # (the artifact keeps the packager's raf-<v>-linux-x86_64-aur folder)
-          su builder -c "cd aur/*-aur && PKGDEST=$PWD/out makepkg -f -d --noconfirm --noprogressbar"
+          su builder -c "cd aur/*-aur && PACKAGER='Kasim <104285861+kasimtmc@users.noreply.github.com>' PKGDEST=$PWD/out makepkg -f -d --noconfirm --noprogressbar"
           ls out/*.pkg.tar.zst
       - uses: actions/upload-artifact@v4
         with: { name: arch, path: out/*.pkg.tar.zst, if-no-files-found: error, retention-days: 7 }
