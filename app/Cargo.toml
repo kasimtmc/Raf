@@ -27,6 +27,10 @@ maintainer = "Kasim <104285861+kasimtmc@users.noreply.github.com>"
 icons = ["icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-256.png"]
 categories = ["System", "FileTools", "FileManager"]
 
+# The AppImage's update information: AppImageUpdate (and the AppImage launchers) find the newest release's .zsync beside it.
+[package.metadata.kompoz.linux]
+appimage_update = "gh-releases-zsync|kasimtmc|Raf|latest|raf-*-linux-x86_64.AppImage.zsync"
+
 # The apps Raf opens (Sergi, to show a device's picture it was handed), seen on Android 11 and later only when named.
 [package.metadata.kompoz.android.queries]
 packages = ["com.plyg.sergi"]

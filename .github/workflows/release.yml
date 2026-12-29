@@ -1,4 +1,4 @@
-# Release builds: Android (APK) and Linux (.tar.gz, AppImage, .deb, .rpm, Flatpak, Arch's .pkg.tar.zst, the AUR's
+# Release builds: Android (APK) and Linux (.tar.gz, AppImage and its .zsync, .deb, .rpm, Flatpak, Arch's .pkg.tar.zst, the AUR's
 # PKGBUILD). A version
 # tag (v0.1.0, matching VERSION) publishes the release with them and its notes (docs/releases/<tag>.md), nothing left
 # to do by hand; a tag with a suffix (v0.2.0-beta.1) is published as a pre-release. Run it from the Actions tab to only
@@ -21,7 +21,7 @@ env:
   CARGO_TERM_COLOR: always
   # KompozR's packager (its xtask, which runs the kompoz tool it pins) at the tag that makes the .deb, the .rpm and
   # the AUR's package; the app itself builds with the KompozR its Cargo.toml names.
-  KOMPOZR_PACKAGER: v0.5.0
+  KOMPOZR_PACKAGER: v0.6.0
 
 jobs:
   android:
@@ -66,7 +66,8 @@ jobs:
         with: { name: android, path: dist/*.apk, if-no-files-found: error, retention-days: 7 }
 
   linux:
-    runs-on: ubuntu-24.04
+    # (on Ubuntu 22.04, so its binary runs on glibc 2.35 and newer)
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with: { path: Raf }
