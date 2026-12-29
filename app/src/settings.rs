@@ -67,11 +67,13 @@ pub struct Prefs {
     pub wallpaper: bool,
     /// Delete asks before it puts the selected entries in the trash.
     pub ask_trash: bool,
+    /// Raf looks for its own updates by itself (`updates`).
+    pub auto_update: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { theme: Theme::System, language: Language::System, wallpaper: true, ask_trash: false }
+        Prefs { theme: Theme::System, language: Language::System, wallpaper: true, ask_trash: false, auto_update: true }
     }
 }
 
@@ -109,6 +111,7 @@ const PLACES_WIDTH: &str = "places_width";
 const THEME: &str = "theme";
 const LANGUAGE: &str = "language";
 const ASK_TRASH: &str = "ask_trash";
+const AUTO_UPDATE: &str = "update_check";
 const WALLPAPER: &str = "wallpaper_colors";
 
 /// The settings in `prefs`; what isn't there, its default.
@@ -137,6 +140,7 @@ pub fn read(prefs: &Preferences) -> Settings {
             language: text(LANGUAGE).and_then(|t| language_of(&t)).unwrap_or(d.prefs.language),
             wallpaper: flag(WALLPAPER, d.prefs.wallpaper),
             ask_trash: flag(ASK_TRASH, d.prefs.ask_trash),
+            auto_update: flag(AUTO_UPDATE, d.prefs.auto_update),
         },
     }
 }
@@ -151,6 +155,7 @@ pub fn write(settings: &Settings, prefs: &mut MutablePreferences) {
     flag(DETAILS, settings.details);
     flag(PLACES_OPEN, settings.places_open);
     flag(ASK_TRASH, settings.prefs.ask_trash);
+    flag(AUTO_UPDATE, settings.prefs.auto_update);
     flag(WALLPAPER, settings.prefs.wallpaper);
     let mut text = |name: &str, value: String| prefs.set(&string_preferences_key(name), value);
     text(BOOKMARKS, text_of(&settings.bookmarks));
@@ -228,7 +233,7 @@ mod tests {
             details: true,
             places_open: false,
             places_width: Some(312.0),
-            prefs: Prefs { theme: Theme::Dark, language: Language::English, wallpaper: false, ask_trash: true },
+            prefs: Prefs { theme: Theme::Dark, language: Language::English, wallpaper: false, ask_trash: true, auto_update: false },
         };
         let mut prefs = empty_preferences().to_mutable_preferences();
         write(&settings, &mut prefs);

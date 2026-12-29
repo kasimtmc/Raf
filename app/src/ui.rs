@@ -83,6 +83,17 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
             }
         }
     });
+    // Raf's own updates, looked for by itself (the Settings page's switch): soon after it starts, then twice a day.
+    let auto_update = prefs.get().auto_update;
+    LaunchedEffect(auto_update, async move {
+        if auto_update {
+            kompoz::coroutines::delay_ms(crate::updates::FIRST_CHECK_MS).await;
+            loop {
+                crate::updates::check(true).await;
+                kompoz::coroutines::delay_ms(crate::updates::CHECK_EVERY_MS).await;
+            }
+        }
+    });
     tops.extend(devices.get().iter().map(|d| Top {
         path: crate::konrul::device_path(&d.id),
         label: d.name.clone(),

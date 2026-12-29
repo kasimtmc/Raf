@@ -8,6 +8,7 @@ use kompoz::prelude::*;
 use raf_vfs::Sort;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The tabs' view as the page shows it, and what sets it.
 type ModeChoice = (ViewMode, Rc<dyn Fn(ViewMode)>);
@@ -109,7 +110,7 @@ pub fn SettingsPage(
             }
             // (about)
             Section(string_resource(Res::string::settings_about()));
-            Text(format!("{} {}", crate::TITLE, env!("CARGO_PKG_VERSION")), style = MaterialTheme::typography().body_large);
+            UpdateCard(prefs.clone());
             Text(
                 string_resource(Res::string::settings_license()),
                 style = MaterialTheme::typography().body_medium,
@@ -203,4 +204,131 @@ fn Choice(text: String, options: Vec<Pick>) {
             );
         }
     });
+}
+
+/// The updates' card (Konrul's): Raf's version and where its updates stand, the button for what can be done now
+/// (check, update, stop, restart, or the release page), and whether Raf checks by itself.
+#[kompozable]
+fn UpdateCard(prefs: MutableState<Prefs>) {
+    use crate::updates::{self, Kind, Problem, Status};
+    let state = updates::state();
+    let update = state.get();
+    let kind = remember(Kind::here);
+    let scope = remember_coroutine_scope();
+    let links = LocalUriHandler.current();
+    // (the download's progress, read again while it runs)
+    let tick = remember(|| mutable_state_of(0u64));
+    let downloading = update.status == Status::Downloading;
+    LaunchedEffect(downloading, {
+        let tick = tick.clone();
+        // (ended as the download ends: the effect starts again with `downloading` false)
+        async move {
+            if downloading {
+                loop {
+                    kompoz::coroutines::delay_ms(200).await;
+                    tick.set(tick.peek().wrapping_add(1));
+                }
+            }
+        }
+    });
+    let _ = tick.get();
+    let version = update.release.as_ref().map(|r| r.version.clone()).unwrap_or_default();
+    let problem = |p: &Problem| match p {
+        Problem::Network | Problem::Http(_) => string_resource(Res::string::update_error_network()),
+        Problem::Corrupt => string_resource(Res::string::update_error_corrupt()),
+        Problem::NoSum => string_resource(Res::string::update_error_no_sum()),
+        Problem::NoFile => string_resource(Res::string::update_error_no_file()),
+        Problem::Cancelled => string_resource(Res::string::update_error_cancelled()),
+        Problem::NoPkexec => string_resource(Res::string::update_error_no_pkexec()),
+        Problem::Refused(code) => string_resource_formatted(Res::string::update_error_refused(), &[&code.to_string()]),
+        Problem::Allow => string_resource(Res::string::update_allow()),
+        Problem::Disk(e) | Problem::Android(e) => e.clone(),
+    };
+    let line = match &update.status {
+        Status::Idle => None,
+        Status::Checking => Some(string_resource(Res::string::update_checking())),
+        Status::Current => Some(string_resource(Res::string::update_current())),
+        Status::Available if kind == Kind::Flatpak => Some(format!(
+            "{}. {}",
+            string_resource_formatted(Res::string::update_available(), &[&version]),
+            string_resource(Res::string::update_flatpak())
+        )),
+        Status::Available => Some(string_resource_formatted(Res::string::update_available(), &[&version])),
+        Status::Downloading => Some(string_resource_formatted(Res::string::update_downloading(), &[&version])),
+        Status::Installing => Some(string_resource(Res::string::update_installing())),
+        Status::Installed => Some(string_resource_formatted(Res::string::update_installed(), &[&version])),
+        Status::Confirm => Some(string_resource(Res::string::update_confirm())),
+        Status::CheckFailed(p) => Some(string_resource_formatted(Res::string::update_failed_check(), &[&problem(p)])),
+        Status::Failed(Problem::Allow) => Some(string_resource(Res::string::update_allow())),
+        Status::Failed(p) => Some(string_resource_formatted(Res::string::update_failed(), &[&problem(p)])),
+    };
+    // The button: what can be done now.
+    let installs = kind.ending().is_some();
+    let page = update.release.as_ref().map(|r| r.page.clone()).unwrap_or_default();
+    let (conflict, failed) = (string_resource(Res::string::update_conflict()), string_resource(Res::string::update_failed()));
+    let button: Option<(String, Rc<dyn Fn()>)> = match &update.status {
+        Status::Checking | Status::Installing => None,
+        Status::Downloading => Some((string_resource(Res::string::update_stop()), Rc::new(updates::stop))),
+        Status::Installed => Some((string_resource(Res::string::update_restart()), Rc::new(updates::restart))),
+        Status::Available | Status::Failed(_) | Status::Confirm if update.release.is_some() && installs => {
+            let scope = scope.clone();
+            Some((
+                string_resource(Res::string::update_install()),
+                Rc::new(move || {
+                    let (conflict, failed) = (conflict.clone(), failed.clone());
+                    scope.launch(async move { updates::update(conflict, failed).await });
+                }),
+            ))
+        }
+        Status::Available if !page.is_empty() => {
+            let links = links.clone();
+            Some((string_resource(Res::string::update_page()), Rc::new(move || links.open_uri(&page))))
+        }
+        _ => {
+            let scope = scope.clone();
+            Some((string_resource(Res::string::update_check()), Rc::new(move || { scope.launch(async { updates::check(false).await }); })))
+        }
+    };
+    let fraction = {
+        let (done, total) = updates::progress();
+        if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 }
+    };
+    let colors = MaterialTheme::color_scheme();
+    Column(
+        modifier = Modifier
+            .fill_max_width()
+            .padding_sides(bottom = 8.dp())
+                        .background(colors.surface_container, Arc::new(RoundedCornerShape(16.dp())))
+            .border(1.dp(), colors.outline_variant, Arc::new(RoundedCornerShape(16.dp())))
+            .padding_hv(16.dp(), 12.dp()),
+        content = move || {
+            Row(
+                modifier = Modifier.fill_max_width(),
+                vertical_alignment = Alignment::CenterVertically,
+                content = {
+                    let (line, button) = (line.clone(), button.clone());
+                    move || {
+                        Column(modifier = Modifier.weight(1.0), content = {
+                            let line = line.clone();
+                            move || {
+                                Text(format!("{} {}", crate::TITLE, updates::current()), style = MaterialTheme::typography().title_small);
+                                if let Some(line) = line.clone() {
+                                    Text(line, style = MaterialTheme::typography().body_small, color = MaterialTheme::color_scheme().on_surface_variant);
+                                }
+                            }
+                        });
+                        if let Some((label, act)) = button.clone() {
+                            OutlinedButton(on_click = move || act(), content = move || Text(label.clone()));
+                        }
+                    }
+                },
+            );
+            if downloading {
+                LinearProgressIndicator(move || fraction, modifier = Modifier.fill_max_width().padding_hv(0.dp(), 8.dp()));
+            }
+            let now = prefs.get();
+            let flip = { let prefs = prefs.clone(); Rc::new(move || prefs.set(Prefs { auto_update: !now.auto_update, ..now })) as Rc<dyn Fn()> };
+            SwitchLine(string_resource(Res::string::update_auto()), None, now.auto_update, flip);
+        },
+    );
 }

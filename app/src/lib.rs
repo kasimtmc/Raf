@@ -15,6 +15,7 @@ pub mod recent;
 pub mod format;
 pub mod settings;
 mod settingsview;
+pub mod updates;
 pub mod tabs;
 pub mod places;
 pub mod ui;
