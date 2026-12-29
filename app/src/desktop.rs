@@ -586,13 +586,18 @@ pub fn Desktop(
             false
         }
     };
+    // (the window's own title bar, where it draws one (Yurt's): the tabs go up into it, beside its buttons)
+    let frame = LocalWindowFrame.current();
+    let tabs_in_bar = !compact && frame.is_title_bar_shown();
     // (the tabs, the toolbar, the folder shown and the panel of what is selected: right of the places, or alone)
     let shown = {
         let (act, marks, tabs, set_view, tops) = (act.clone(), marks.clone(), tabs.clone(), set_view.clone(), tops.clone());
         Rc::new(move |modifier: Modifier| {
         let (act, marks, tabs, set_view, tops) = (act.clone(), marks.clone(), tabs.clone(), set_view.clone(), tops.clone());
         Column(modifier = modifier, content = move || {
-            TabBar(act.clone());
+            if !tabs_in_bar {
+                TabBar(act.clone(), false);
+            }
             Toolbar(act.clone(), tops.clone(), show_hidden);
             // (on a phone, while something is selected: what is done to it most, at hand)
             if act.compact {
@@ -706,10 +711,50 @@ pub fn Desktop(
         Compact(tops.clone(), act.clone(), show_hidden, shown);
         return;
     }
-    Row(modifier = Modifier.fill_max_size().on_key_event(root_keys), content = move || {
-        Places(tops.clone(), tabs.borrow().active().path().to_path_buf(), act.clone());
-        VerticalDivider();
-        shown(Modifier.weight(1.0).fill_max_height());
+    // (the places' width with their line, dp: where the tabs start in the title bar, over the folder shown)
+    let places_width = remember(|| mutable_state_of(0.0f32));
+    let density = LocalDensity.current();
+    let row = {
+        let (places_width, act, tabs) = (places_width.clone(), act.clone(), tabs.clone());
+        move |modifier: Modifier| {
+            let (places_width, act, tabs, tops, shown) = (places_width.clone(), act.clone(), tabs.clone(), tops.clone(), shown.clone());
+            Row(modifier = modifier, content = move || {
+                let places_width = places_width.clone();
+                let measured = Modifier.on_size_changed(move |size: IntSize| {
+                    let width = density.to_dp(size.width as f32).0;
+                    if places_width.get() != width {
+                        places_width.set(width);
+                    }
+                });
+                let (tops, act, tabs) = (tops.clone(), act.clone(), tabs.clone());
+                Row(modifier = measured.fill_max_height(), content = move || {
+                    Places(tops.clone(), tabs.borrow().active().path().to_path_buf(), act.clone());
+                    VerticalDivider();
+                });
+                shown(Modifier.weight(1.0).fill_max_height());
+            });
+        }
+    };
+    if !tabs_in_bar {
+        row(Modifier.fill_max_size().on_key_event(root_keys));
+        return;
+    }
+    Column(modifier = Modifier.fill_max_size().on_key_event(root_keys), content = move || {
+        let (act, places_width) = (act.clone(), places_width.clone());
+        let bar: Rc<dyn Fn()> = Rc::new(move || {
+            let (act, places_width) = (act.clone(), places_width.clone());
+            kompozable_block!({
+                let (act, places_width) = (act.clone(), places_width.clone());
+                Row(modifier = Modifier.fill_max_size(), vertical_alignment = Alignment::CenterVertically, content = move || {
+                    // (the places' glass left bare above them)
+                    Spacer(modifier = Modifier.width(places_width.get().dp()));
+                    let act = act.clone();
+                    Box(modifier = Modifier.weight(1.0), content = move || TabBar(act.clone(), true));
+                });
+            });
+        });
+        WindowTitleBar(content = Some(bar));
+        row(Modifier.fill_max_width().weight(1.0));
     });
 }
 
@@ -1180,9 +1225,11 @@ fn DriveSpace(free: u64, total: u64) {
     );
 }
 
-/// The tabs, one of them shown, closed by their ×; a + opens a tab of the folder shown.
+/// The tabs, one of them shown, closed by their ×; a + opens a tab of the folder shown. `in_bar`: in the window's own
+/// title bar, as tall as it.
 #[kompozable]
-fn TabBar(act: Act) {
+fn TabBar(act: Act, in_bar: bool) {
+    let tall = if in_bar { 40.dp() } else { 48.dp() };
     let (names, active) = {
         let tabs = act.tabs.borrow();
         (
@@ -1209,7 +1256,13 @@ fn TabBar(act: Act) {
         let (names, act2) = (names.clone(), act.clone());
         Box(modifier = Modifier.weight(1.0), content = move || {
             let (names, act) = (names.clone(), act2.clone());
-            PrimaryScrollableTabRow(active as i32, edge_padding = 0.dp(), container_color = Color::Transparent, tabs = move || {
+            // (in the title bar no line under them: the bar and the content are one glass)
+            let divider = move || {
+                if !in_bar {
+                    HorizontalDivider();
+                }
+            };
+            PrimaryScrollableTabRow(active as i32, edge_padding = 0.dp(), container_color = Color::Transparent, divider = divider, tabs = move || {
                 let many = names.len() > 1;
                 for (index, (name, path)) in names.iter().cloned().enumerate() {
                     let show = act.on(move |t: &mut Tabs| t.active = index);
@@ -1225,7 +1278,7 @@ fn TabBar(act: Act) {
                                 .clone()
                                 .background(if over { colors.primary_container } else { Color::Transparent })
                                 .padding_sides(start = 16.dp(), end = if many { 4.dp() } else { 16.dp() })
-                                .height(48.dp()),
+                                .height(tall),
                             vertical_alignment = Alignment::CenterVertically,
                             content = move || {
                                 Text(name.clone(), max_lines = 1);

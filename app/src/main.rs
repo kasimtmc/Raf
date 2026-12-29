@@ -22,6 +22,8 @@ fn main() -> ExitCode {
                 title = raf::TITLE.to_string(),
                 transparent = true,
                 backdrop = WindowBackdrop::Blur,
+                // (its own frame where the desktop asks for one, Yurt's: the tabs go up into its title bar)
+                own_frame = true,
                 content = |_: &FrameWindowScope| raf::App(),
             );
         });
