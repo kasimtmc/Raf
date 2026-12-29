@@ -78,19 +78,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core \
-            libfontconfig1 flatpak flatpak-builder elfutils desktop-file-utils appstream rpm libarchive-tools \
+            libfontconfig1 elfutils desktop-file-utils appstream rpm libarchive-tools \
             libxkbcommon0 libxkbcommon-x11-0 xkb-data dbus
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-      - uses: actions/cache@v4
-        with:
-          path: ~/.local/share/flatpak
-          key: flatpak-freedesktop
       - name: Package
         working-directory: KompozR
-        # (the AUR's PKGBUILD written without makepkg, which Ubuntu hasn't: --aur would want it)
+        # (the AUR's PKGBUILD written without makepkg, which Ubuntu hasn't: --aur would want it; the Flatpak is the
+        # flatpak job's)
         run: |
           cargo xtask tool install
-          cargo xtask package linux --manifest-path ../Raf/app/Cargo.toml --flatpak --deb --rpm --out ../dist
+          cargo xtask package linux --manifest-path ../Raf/app/Cargo.toml --deb --rpm --out ../dist
       - name: The files
         run: |
           version=$(cat Raf/VERSION)
@@ -105,6 +101,35 @@ jobs:
       # (the AUR package's folder, its PKGBUILD beside the .tar.gz it installs: the arch job builds it)
       - uses: actions/upload-artifact@v4
         with: { name: aur, path: dist/raf-*-linux-x86_64-aur/, if-no-files-found: error, retention-days: 7 }
+
+  flatpak:
+    # The Flatpak on Ubuntu 24.04: 22.04's flatpak-builder calls appstream-compose, which the Freedesktop SDK no longer
+    # has (the Flatpak brings its own runtime, so the glibc it is built on doesn't matter)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: Raf }
+      - uses: actions/checkout@v4
+        with: { repository: kasimtmc/KompozR, ref: '${{ env.KOMPOZR_PACKAGER }}', path: KompozR }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core \
+            libfontconfig1 flatpak flatpak-builder elfutils desktop-file-utils appstream libarchive-tools \
+            libxkbcommon0 libxkbcommon-x11-0 xkb-data dbus
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-freedesktop
+      - name: Package
+        working-directory: KompozR
+        run: |
+          cargo xtask tool install
+          cargo xtask package linux --manifest-path ../Raf/app/Cargo.toml --flatpak --out ../dist
+      - uses: actions/upload-artifact@v4
+        with: { name: flatpak, path: dist/*.flatpak, if-no-files-found: error, retention-days: 7 }
 
   arch:
     # Arch's package, for pacman -U: the AUR package built by makepkg (which won't run as root) on Arch itself
@@ -128,7 +153,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, linux, arch]
+    needs: [android, linux, flatpak, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

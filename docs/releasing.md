@@ -7,11 +7,13 @@ published as a pre-release, any other as the latest release.
 | Job | Runs on | Makes |
 |---|---|---|
 | `android` | Ubuntu 24.04 | `raf-<v>-android-arm64.apk` |
-| `linux` | Ubuntu 24.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage`, `.flatpak`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
+| `linux` | Ubuntu 22.04 | `raf-<v>-linux-x86_64` `.tar.gz`, `.AppImage` and its `.AppImage.zsync`, `.deb`, `.rpm`, and `raf-<v>-PKGBUILD` |
+| `flatpak` | Ubuntu 24.04 | `raf-<v>-linux-x86_64.flatpak` (22.04's flatpak-builder is too old for the Freedesktop SDK) |
 | `arch` | Arch Linux (container) | `raf-bin-<v>-1-x86_64.pkg.tar.zst` (for `pacman -U`): the AUR package built by makepkg |
 | `release` | Ubuntu 24.04 | the release with the files and `SHA256SUMS` |
 
-Built on Ubuntu 24.04, the Linux program wants glibc 2.39 or newer (the Flatpak brings its own).
+Built on Ubuntu 22.04, the Linux program wants glibc 2.35 or newer (the Flatpak brings its own). The AppImage carries its
+update information (`appimage_update` in `app/Cargo.toml`), so AppImage updaters find the latest release's `.zsync`.
 
 The Linux files are made by KompozR's packager (`cargo xtask package linux`, which runs the `kompoz` tool KompozR pins;
 `cargo xtask tool install` installs it) at the tag `KOMPOZR_PACKAGER` names in the workflow; the app builds with the
