@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "raf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kompoz",
  "kompoz-platform",
@@ -1959,11 +1959,11 @@ dependencies = [
 
 [[package]]
 name = "raf-ops"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "raf-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "reqwest",
  "rustls",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "raf-vfs"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "read-fonts"
