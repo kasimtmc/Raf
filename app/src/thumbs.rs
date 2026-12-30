@@ -219,6 +219,28 @@ fn decoded(bytes: &[u8], size: i32) -> Option<ImageBitmap> {
     kompoz::platform::image_loader::decode(bytes, request)
 }
 
+/// A place among the [`AT_ONCE`] pictures being made, given back as it is dropped: also where what waits for the
+/// picture is gone before it is made (its card scrolled out of the grid, its future dropped midway), which would
+/// otherwise keep the place for good and, after [`AT_ONCE`] such, leave every later picture waiting.
+struct Making;
+
+impl Making {
+    /// A place, as soon as fewer than [`AT_ONCE`] pictures are being made.
+    async fn take() -> Making {
+        while MAKING.get() >= AT_ONCE {
+            kompoz::coroutines::delay_ms(40).await;
+        }
+        MAKING.set(MAKING.get() + 1);
+        Making
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        MAKING.set(MAKING.get().saturating_sub(1));
+    }
+}
+
 /// `bitmap` as a file's bytes: a JPEG, a PNG where it is see-through.
 fn encoded(bitmap: &ImageBitmap) -> Option<Vec<u8>> {
     if bitmap.has_alpha() {
@@ -232,10 +254,7 @@ fn encoded(bitmap: &ImageBitmap) -> Option<Vec<u8>> {
 /// it was made before), and keeps it; waits while [`AT_ONCE`] others are being made.
 pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
     let key: Key = (entry.path.clone(), entry.modified);
-    while MAKING.get() >= AT_ONCE {
-        kompoz::coroutines::delay_ms(40).await;
-    }
-    MAKING.set(MAKING.get() + 1);
+    let _place = Making::take().await;
     let name = disk_key(&key, size);
     let path = entry.path.clone();
     // (from the disk: `Some(None)` where it was tried before and none could be made)
@@ -295,7 +314,6 @@ pub async fn make(entry: Entry, thumb: Thumb, size: i32) -> Option<Made> {
             made
         }
     };
-    MAKING.set(MAKING.get() - 1);
     if !passing {
         keep(key, made.clone());
     }
@@ -308,6 +326,21 @@ mod tests {
 
     fn file(name: &str) -> Entry {
         Entry { name: name.to_string(), path: PathBuf::from(name), kind: Kind::File, size: 0, modified: None, created: None, hidden: false }
+    }
+
+    #[test]
+    fn a_place_is_given_back_when_its_making_is_dropped_midway() {
+        // (a card scrolled away while its picture is made: its future dropped, the place among AT_ONCE freed)
+        let making = async {
+            let _place = Making::take().await;
+            std::future::pending::<()>().await;
+        };
+        let mut making = Box::pin(making);
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(making.as_mut().poll(&mut context).is_pending());
+        assert_eq!(MAKING.get(), 1);
+        drop(making);
+        assert_eq!(MAKING.get(), 0);
     }
 
     #[test]
