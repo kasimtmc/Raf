@@ -214,3 +214,17 @@ fn names_lose_their_archive_extension() {
     assert_eq!(stem_of(Path::new("/a/x.tgz")), "x");
     assert!(is_archive(Path::new("a.tar.zst")) && !is_archive(Path::new("a.txt")));
 }
+
+#[test]
+fn a_zip_of_local_dos_times_unpacks_at_those_times() {
+    // (a zip written as Python and Windows write one: its times only in DOS's fields, the writer's local time)
+    let s = Scratch::new();
+    let file = s.file("a.txt", "first");
+    let target = s.0.join("a.zip");
+    compress(&Job { kind: Kind::Zip, sources: vec![file.clone()], target: target.clone() }, &Watch::default()).unwrap();
+    let into = s.0.join("out");
+    extract(&Job { kind: Kind::Extract, sources: vec![target], target: into.clone() }, &Watch::default()).unwrap();
+    let time = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+    let apart = time(&file).duration_since(time(&into.join("a.txt"))).unwrap_or_else(|e| e.duration());
+    assert!(apart.as_secs() <= 2, "{apart:?}");
+}
