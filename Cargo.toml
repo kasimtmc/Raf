@@ -10,10 +10,12 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-# KompozR from its tagged release; a local KompozR can be used instead through a
-# `[patch."https://github.com/kasimtmc/KompozR"]` in `.cargo/config.toml` (not in the repository).
-kompoz = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.6.0" }
-kompoz-platform = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.6.0", default-features = false }
+# KompozR from its `updater` branch at a fixed commit (its stage 21: archives, open with, mounting) until 0.7.0 is
+# tagged; a local KompozR can be used instead through a `[patch."https://github.com/kasimtmc/KompozR"]` in
+# `.cargo/config.toml` (not in the repository).
+kompoz = { git = "https://github.com/kasimtmc/KompozR", rev = "5ddc0581616254f637d61a4f502c90f359737379" }
+kompoz-archive = { git = "https://github.com/kasimtmc/KompozR", rev = "5ddc0581616254f637d61a4f502c90f359737379", features = ["zip", "tar", "gz", "xz", "zst", "write"] }
+kompoz-platform = { git = "https://github.com/kasimtmc/KompozR", rev = "5ddc0581616254f637d61a4f502c90f359737379", default-features = false }
 raf-archive = { path = "crates/raf-archive" }
 raf-ops = { path = "crates/raf-ops" }
 raf-update = { path = "crates/raf-update" }

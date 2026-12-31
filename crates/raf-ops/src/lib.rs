@@ -14,7 +14,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-/// Copying or moving; or compressing into an archive (`raf-archive` runs those).
+/// Copying or moving; compressing into an archive, or unpacking archives (`raf-archive` runs those).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Copy,
@@ -23,16 +23,34 @@ pub enum Kind {
     Zip,
     /// Into a tar compressed with gzip.
     TarGz,
+    /// Into a tar compressed with xz.
+    TarXz,
+    /// Into a tar compressed with Zstandard.
+    TarZst,
+    /// Archives unpacked into a folder.
+    Extract,
 }
 
 impl Kind {
     /// Whether it makes an archive.
     pub fn compresses(self) -> bool {
-        matches!(self, Kind::Zip | Kind::TarGz)
+        matches!(self, Kind::Zip | Kind::TarGz | Kind::TarXz | Kind::TarZst)
+    }
+
+    /// The archive's extension, for those that make one.
+    pub fn extension(self) -> Option<&'static str> {
+        match self {
+            Kind::Zip => Some(".zip"),
+            Kind::TarGz => Some(".tar.gz"),
+            Kind::TarXz => Some(".tar.xz"),
+            Kind::TarZst => Some(".tar.zst"),
+            _ => None,
+        }
     }
 }
 
-/// An operation: entries copied or moved into a folder, or compressed into an archive.
+/// An operation: entries copied or moved into a folder, compressed into an archive, or archives unpacked into a
+/// folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub kind: Kind,

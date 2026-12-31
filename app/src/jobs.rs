@@ -63,6 +63,8 @@ impl Running {
         std::thread::spawn(move || {
             let ran = if job.kind.compresses() {
                 raf_archive::compress(&job, &worker)
+            } else if job.kind == Kind::Extract {
+                raf_archive::extract(&job, &worker)
             } else if crate::konrul::involves(&job) {
                 crate::konrul::run_job(&job, &worker)
             } else {

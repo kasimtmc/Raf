@@ -120,7 +120,7 @@ pub(super) fn NameDialog(act: Act, naming: Naming) {
         }
         Naming::Compress { sources, kind, .. } => {
             let stem = making::archive_stem(sources, &string_resource(Res::string::archive_name()));
-            let ext = if *kind == raf_ops::Kind::Zip { ".zip" } else { ".tar.gz" };
+            let ext = kind.extension().unwrap_or(".zip");
             (string_resource(Res::string::action_compress()), string_resource(Res::string::action_compress()), making::free_in(&dir, &format!("{stem}{ext}")), false)
         }
     };
@@ -312,4 +312,105 @@ fn permissions(meta: &std::fs::Metadata) -> Option<String> {
 #[cfg(not(unix))]
 fn permissions(_: &std::fs::Metadata) -> Option<String> {
     None
+}
+
+/// A locked (encrypted) volume's passphrase asked, the volume unlocked with it, then mounted and its folder shown
+/// (`new_tab`: in a new tab). A wrong one is told under the field, the dialog left open to try again.
+#[kompozable]
+pub(super) fn UnlockDialog(act: Act, volume: kompoz::storage_volumes::StorageVolume, new_tab: bool) {
+    use kompoz::storage_volumes::{StorageManager, StorageVolumeError};
+    let state = remember(TextFieldState::default);
+    let wrong = remember(|| mutable_state_of(false));
+    let busy = remember(|| mutable_state_of(false));
+    let focus = remember(FocusRequester::new);
+    LaunchedEffect((), {
+        let focus = focus.clone();
+        async move {
+            focus.request_focus();
+        }
+    });
+    let close = {
+        let asking = act.asking.clone();
+        move || asking.set(None)
+    };
+    let give: Rc<dyn Fn()> = {
+        let (act, volume, state, wrong, busy) = (act.clone(), volume.clone(), state.clone(), wrong.clone(), busy.clone());
+        Rc::new(move || {
+            let passphrase = state.text();
+            if passphrase.is_empty() || busy.get() {
+                return;
+            }
+            busy.set(true);
+            let (act, volume, wrong, busy) = (act.clone(), volume.clone(), wrong.clone(), busy.clone());
+            act.scope.clone().launch(async move {
+                let storage = StorageManager::default();
+                let opened = match storage.unlock(&volume, &passphrase).await {
+                    Ok(opened) => opened,
+                    Err(StorageVolumeError::WrongPassphrase) => {
+                        busy.set(false);
+                        wrong.set(true);
+                        return;
+                    }
+                    Err(error) => {
+                        act.asking.set(None);
+                        super::volume_error(&volume.description, &error).into_iter().for_each(|m| act.ops.tell(m));
+                        return;
+                    }
+                };
+                act.asking.set(None);
+                // (unlocked: mounted where it isn't yet)
+                match opened.directory.clone().filter(|_| opened.is_mounted()) {
+                    Some(dir) => act.show_mounted(PathBuf::from(dir), new_tab),
+                    None => act.mount(opened, new_tab),
+                }
+            });
+        })
+    };
+    let title = string_resource_formatted(Res::string::volume_unlock_title(), &[&volume.description]);
+    let confirm = string_resource(Res::string::volume_unlock()).trim_end_matches('…').to_string();
+    let told = wrong.get().then(|| string_resource_formatted(Res::string::volume_wrong_passphrase(), &[&volume.description]));
+    let enabled = !busy.get();
+    let (glass, frost) = crate::look::dialog_glass();
+    AlertDialog(
+        modifier = glass,
+        container_color = frost,
+        on_dismiss_request = close.clone(),
+        confirm_button = {
+            let give = give.clone();
+            move || {
+                let give = give.clone();
+                TextButton(on_click = move || give(), enabled = enabled, content = {
+                    let confirm = confirm.clone();
+                    move || Text(confirm.clone())
+                });
+            }
+        },
+        dismiss_button = Some(Rc::new({
+            let close = close.clone();
+            move || {
+                let close = close.clone();
+                TextButton(on_click = move || close(), content = || Text(string_resource(Res::string::cancel())));
+            }
+        }) as Rc<dyn Fn()>),
+        title = Some(Rc::new(move || Text(title.clone())) as Rc<dyn Fn()>),
+        text = Some(Rc::new(move || {
+            let (state, give, told) = (state.clone(), give.clone(), told.clone());
+            let enter = move |event: &KeyEvent| {
+                use kompoz::ui::input::Key;
+                if event.r#type == KeyEventType::KeyDown && (event.key == Key::Enter || event.key == Key::NumPadEnter) {
+                    give();
+                    true
+                } else {
+                    false
+                }
+            };
+            OutlinedSecureTextField(
+                state,
+                modifier = Modifier.fill_max_width().focus_requester(&focus).on_key_event(enter),
+                label = Some(Rc::new(|_: &dyn TextFieldLabelScope| Text(string_resource(Res::string::volume_passphrase()))) as TextFieldLabel),
+                supporting_text = told.clone().map(|t| Rc::new(move || Text(t.clone())) as TextFieldSlot),
+                is_error = told.is_some(),
+            );
+        }) as Rc<dyn Fn()>),
+    );
 }

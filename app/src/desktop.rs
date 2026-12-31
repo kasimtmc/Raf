@@ -157,6 +157,68 @@ pub(crate) fn konrul_message(code: &str) -> String {
     }
 }
 
+impl Act {
+    /// `volume` mounted (a locked one's passphrase asked first, `Asking::Unlock`) and its folder shown (`new_tab`: in
+    /// a new tab). The system may ask the user to authenticate meanwhile; what went wrong is told.
+    fn mount(&self, volume: kompoz::storage_volumes::StorageVolume, new_tab: bool) {
+        use kompoz::storage_volumes::{StorageManager, StorageVolumeAction};
+        if volume.can(StorageVolumeAction::Unlock) {
+            self.asking.set(Some(Asking::Unlock(volume, new_tab)));
+            return;
+        }
+        let act = self.clone();
+        self.scope.launch(async move {
+            match StorageManager::default().mount(&volume).await {
+                Ok(dir) => act.show_mounted(PathBuf::from(dir), new_tab),
+                Err(error) => volume_error(&volume.description, &error).into_iter().for_each(|m| act.ops.tell(m)),
+            }
+        });
+    }
+
+    /// A volume's folder, mounted now, shown.
+    fn show_mounted(&self, dir: PathBuf, new_tab: bool) {
+        self.run(&move |t: &mut Tabs| if new_tab { t.open(dir.clone()) } else { t.active_mut().go(dir.clone()) });
+    }
+
+    /// `volume` unmounted (`eject`: its drive made safe to take out, every volume on it unmounted first), a tab
+    /// showing a folder of it taken home first; what went wrong told (who keeps it busy, where the system says).
+    fn unmount(&self, volume: kompoz::storage_volumes::StorageVolume, eject: bool) {
+        use kompoz::storage_volumes::StorageManager;
+        if let (Some(dir), Some(home)) = (volume.directory.clone().map(PathBuf::from), std::env::home_dir()) {
+            self.run(&move |t: &mut Tabs| t.leave(&dir, &home));
+        }
+        let act = self.clone();
+        self.scope.launch(async move {
+            let storage = StorageManager::default();
+            let done = if eject { storage.eject(&volume).await } else { storage.unmount(&volume).await };
+            match done {
+                Ok(()) if eject => act.ops.tell(string_resource_formatted(Res::string::volume_ejected(), &[&volume.description])),
+                Ok(()) => {}
+                Err(error) => volume_error(&volume.description, &error).into_iter().for_each(|m| act.ops.tell(m)),
+            }
+        });
+    }
+}
+
+/// What went wrong doing something to the volume `name`, told: who keeps it busy, a passphrase that isn't its, the
+/// system's words; nothing told of a prompt dismissed.
+fn volume_error(name: &str, error: &kompoz::storage_volumes::StorageVolumeError) -> Option<String> {
+    use kompoz::storage_volumes::StorageVolumeError as E;
+    Some(match error {
+        E::Busy(processes) if !processes.is_empty() => {
+            let mut names: Vec<&str> = processes.iter().map(|p| p.name.as_str()).collect();
+            names.dedup();
+            string_resource_formatted(Res::string::volume_busy(), &[&name, &names.join(", ")])
+        }
+        E::Busy(_) => string_resource_formatted(Res::string::volume_busy_unknown(), &[&name]),
+        E::NotAuthorized(_) => string_resource_formatted(Res::string::volume_not_authorized(), &[&name]),
+        E::WrongPassphrase => string_resource_formatted(Res::string::volume_wrong_passphrase(), &[&name]),
+        E::Locked => string_resource_formatted(Res::string::volume_locked(), &[&name]),
+        E::Cancelled => return None,
+        other => string_resource_formatted(Res::string::volume_failed(), &[&name, &other.to_string()]),
+    })
+}
+
 /// What a dialog asks before it is done.
 #[derive(Clone, PartialEq)]
 enum Asking {
@@ -166,6 +228,8 @@ enum Asking {
     Name(Naming),
     /// The entries' properties shown.
     Properties(Vec<PathBuf>),
+    /// A locked (encrypted) volume's passphrase, to unlock it, and the folder it shows once mounted (in a new tab).
+    Unlock(kompoz::storage_volumes::StorageVolume, bool),
 }
 
 impl Act {
@@ -596,7 +660,7 @@ pub fn Desktop(
     let search_focus = remember(FocusRequester::new);
     let drop_over = remember(|| mutable_state_of(None::<(Spot, PathBuf)>));
     let trashes: Rc<Vec<Trash>> = {
-        let mounts: Vec<PathBuf> = tops.iter().filter(|t| !matches!(t.kind, TopKind::Bookmark | TopKind::Picked | TopKind::Home | TopKind::Phone | TopKind::Computer)).map(|t| t.path.clone()).collect();
+        let mounts: Vec<PathBuf> = tops.iter().filter(|t| !matches!(t.kind, TopKind::Bookmark | TopKind::Picked | TopKind::Home | TopKind::Phone | TopKind::Computer) && crate::places::unmounted_id(&t.path).is_none()).map(|t| t.path.clone()).collect();
         let home = if cfg!(target_os = "android") { None } else { Trash::home() };
         Rc::new(home.map(|h| trash::trashes(&h, &mounts)).unwrap_or_default())
     };
@@ -826,11 +890,13 @@ struct Place {
     space: Option<(u64, u64)>,
     /// What kind of place (none: one of the user's own folders).
     kind: Option<TopKind>,
+    /// The storage volume it is (a drive's).
+    volume: Option<kompoz::storage_volumes::StorageVolume>,
 }
 
 impl Place {
     fn of(top: &Top) -> Place {
-        Place { path: top.path.clone(), label: top.label.clone(), icon: top_icon(top.kind), space: top.space, kind: Some(top.kind) }
+        Place { path: top.path.clone(), label: top.label.clone(), icon: top_icon(top.kind), space: top.space, kind: Some(top.kind), volume: top.volume.clone() }
     }
 
     /// Whether it is a folder things can go into (not a list: the files used lately, the Settings, a trash).
@@ -849,7 +915,7 @@ fn Places(tops: Vec<Top>, shown: PathBuf, act: Act) {
     own.extend(USER_FOLDERS.iter().filter_map(|(dir, icon)| {
         let path = user_directory_path(*dir).filter(|p| p.is_dir() && Some(p) != home.as_ref().map(|h| &h.path))?;
         let label = path.file_name()?.to_string_lossy().into_owned();
-        Some(Place { path, label, icon: icon(), space: None, kind: None })
+        Some(Place { path, label, icon: icon(), space: None, kind: None, volume: None })
     }));
     // (the files used lately, after the home folder: the desktop's apps keep their list, a phone has none)
     if !cfg!(target_os = "android") {
@@ -860,6 +926,7 @@ fn Places(tops: Vec<Top>, shown: PathBuf, act: Act) {
             icon: top_icon(TopKind::Recent),
             space: None,
             kind: Some(TopKind::Recent),
+            volume: None,
         });
     }
     let marks: Vec<Place> = tops.iter().filter(|t| matches!(t.kind, TopKind::Bookmark | TopKind::Picked)).map(Place::of).collect();
@@ -877,7 +944,7 @@ fn Places(tops: Vec<Top>, shown: PathBuf, act: Act) {
         .map(|t| {
             let _ = std::fs::create_dir_all(t.files());
             let _ = std::fs::create_dir_all(t.dir.join("info"));
-            Place { path: t.files(), label: string_resource(Res::string::places_trash()), icon: top_icon(TopKind::Trash), space: None, kind: Some(TopKind::Trash) }
+            Place { path: t.files(), label: string_resource(Res::string::places_trash()), icon: top_icon(TopKind::Trash), space: None, kind: Some(TopKind::Trash), volume: None }
         })
         .into_iter()
         .collect();
@@ -888,6 +955,7 @@ fn Places(tops: Vec<Top>, shown: PathBuf, act: Act) {
         icon: top_icon(TopKind::Settings),
         space: None,
         kind: Some(TopKind::Settings),
+        volume: None,
     }];
     // (in the compact layout's drawer always open, as wide as it)
     let compact = act.compact;
@@ -947,10 +1015,7 @@ fn Places(tops: Vec<Top>, shown: PathBuf, act: Act) {
                             HorizontalDivider(modifier = Modifier.padding_hv(16.dp(), 8.dp()));
                         }
                         for place in group {
-                            let go = act.on({
-                                let path = place.path.clone();
-                                move |t: &mut Tabs| t.active_mut().go(path.clone())
-                            });
+                            let go = place_go(&place, &act, false);
                             let icon = place.icon.clone();
                             let label = place.label.clone();
                             let (menu, at) = (remember(|| mutable_state_of(false)), remember(|| Rc::new(std::cell::Cell::new(Offset::Zero))));
@@ -1110,10 +1175,7 @@ fn PlaceGroup(title: Option<String>, places: Vec<Place>, shown: PathBuf, act: Ac
         }
     }
     for place in places {
-        let go = act.on({
-            let path = place.path.clone();
-            move |t: &mut Tabs| t.active_mut().go(path.clone())
-        });
+        let go = place_go(&place, &act, false);
         let icon = place.icon.clone();
         let space = place.space;
         let (menu, at) = (remember(|| mutable_state_of(false)), remember(|| Rc::new(std::cell::Cell::new(Offset::Zero))));
@@ -1145,6 +1207,17 @@ fn PlaceGroup(title: Option<String>, places: Vec<Place>, shown: PathBuf, act: Ac
     }
 }
 
+/// What a click on `place` does: it shown in the tab (`new_tab`: in a new one); a volume that isn't mounted mounted
+/// first, a locked one's passphrase asked.
+fn place_go(place: &Place, act: &Act, new_tab: bool) -> Rc<dyn Fn()> {
+    if let Some(volume) = place.volume.clone().filter(|_| crate::places::unmounted_id(&place.path).is_some()) {
+        let act = act.clone();
+        return Rc::new(move || act.mount(volume.clone(), new_tab));
+    }
+    let path = place.path.clone();
+    if new_tab { act.on(move |t: &mut Tabs| t.open(path.clone())) } else { act.on(move |t: &mut Tabs| t.active_mut().go(path.clone())) }
+}
+
 /// A place's menu: the platform's own (a right click, a long press, the Menu key), else Raf's (`menu`) where it was
 /// asked for (`at`).
 #[kompozable]
@@ -1165,34 +1238,34 @@ fn place_clicks(modifier: Modifier, place: &Place, act: &Act, menu: &MutableStat
 /// (or no longer), its path copied.
 #[kompozable]
 fn place_actions(place: &Place, act: &Act) -> Vec<Action> {
+    use kompoz::storage_volumes::StorageVolumeAction as Do;
     let mut list = Vec::new();
     let path = place.path.clone();
-    list.push(Action {
-        label: string_resource(Res::string::details_open()),
-        icon: crate::icons::external(),
-        button: false,
-        bar: false,
-        children: Vec::new(),
-        apart: false,
-        swatch: None,
-        run: act.on({
-            let path = path.clone();
-            move |t: &mut Tabs| t.active_mut().go(path.clone())
-        }),
-    });
-    list.push(Action {
-        label: string_resource(Res::string::details_new_tab()),
-        icon: crate::icons::tab(),
-        button: false,
-        bar: false,
-        children: Vec::new(),
-        apart: false,
-        swatch: None,
-        run: act.on({
-            let path = path.clone();
-            move |t: &mut Tabs| t.open(path.clone())
-        }),
-    });
+    list.push(Action::item(string_resource(Res::string::details_open()), crate::icons::external(), place_go(place, act, false)));
+    list.push(Action::item(string_resource(Res::string::details_new_tab()), crate::icons::tab(), place_go(place, act, true)));
+    // (a drive's: mounted, unlocked, unmounted, ejected as it can be now)
+    if let Some(volume) = &place.volume {
+        let mut first = true;
+        for (action, label, icon) in [
+            (Do::Unlock, Res::string::volume_unlock(), crate::icons::key()),
+            (Do::Mount, Res::string::volume_mount(), crate::icons::hard_drive()),
+            (Do::Unmount, Res::string::volume_unmount(), crate::icons::close()),
+            (Do::Eject, Res::string::volume_eject(), crate::icons::arrow_up()),
+        ] {
+            if !volume.can(action) {
+                continue;
+            }
+            let (act, volume) = (act.clone(), volume.clone());
+            let item = Action::item(string_resource(label), icon, Rc::new(move || match action {
+                Do::Mount | Do::Unlock => act.mount(volume.clone(), false),
+                _ => act.unmount(volume.clone(), action == Do::Eject),
+            }));
+            list.push(if std::mem::take(&mut first) { item.apart() } else { item });
+        }
+        if crate::places::unmounted_id(&path).is_some() {
+            return list;
+        }
+    }
     if place.is_folder() {
         let (paster, target) = (act.clone(), path.clone());
         list.push(Action { label: string_resource(Res::string::action_paste()), icon: crate::icons::paste(), button: false, bar: false, children: Vec::new(), apart: false, swatch: None, run: Rc::new(move || {
@@ -2376,6 +2449,9 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
         let path = entry.path.clone();
         add(&mut list, string_resource(Res::string::details_new_tab()), crate::icons::tab(), false, false, act.on(move |t: &mut Tabs| t.open(path.clone())));
     }
+    if one && entry.kind == Kind::File && !crate::konrul::is_remote(&entry.path) {
+        list.extend(open_with_menu(act, &entry.path));
+    }
     let opened = list.len();
     let (cutter, copier) = (act.clone(), act.clone());
     add(&mut list, string_resource(Res::string::action_cut()), crate::icons::cut(), false, true, Rc::new(move || {
@@ -2395,6 +2471,15 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
     }
     if !remote && entry.kind != Kind::Other {
         list.push(compress_menu(act));
+        // (archives among those chosen unpacked beside them)
+        if !entry.is_dir_like() && raf_archive::is_archive(&entry.path) {
+            let act = act.clone();
+            add(&mut list, string_resource(Res::string::action_extract()), crate::icons::archive(), false, false, Rc::new(move || {
+                let sources: Vec<PathBuf> = act.chosen().into_iter().filter(|p| raf_archive::is_archive(p) && p.is_file()).collect();
+                let Some(dir) = sources.first().and_then(|p| p.parent()).map(Path::to_path_buf) else { return };
+                act.ops.add(raf_ops::Job { kind: raf_ops::Kind::Extract, sources, target: dir });
+            }));
+        }
         if let Some(send) = konrul_menu(act) {
             list.push(send);
         }
@@ -2464,7 +2549,80 @@ fn entry_actions_as(entry: &Entry, act: &Act, one: bool, found: bool) -> Vec<Act
     list
 }
 
-/// Compress: the entries the menu is for into a zip or a tar.gz beside them, its name asked first.
+/// Open with: the apps the system has for `file` (the default first, marked), `file` opened with the one chosen; the
+/// system's own dialog of the others where it has one; one of them made the default for files of its type where the
+/// system lets an app do so (not on Windows and Android). Not there while the apps are being looked for, or the
+/// system has none of it (the headless platform). What went wrong is told.
+#[kompozable]
+fn open_with_menu(act: &Act, file: &Path) -> Option<Action> {
+    use kompoz::open_with::{self as ow, OpenWithError, OpenWithFeature};
+    let apps = remember_keyed(file.to_path_buf(), || mutable_state_of(Vec::<ow::AppInfo>::new()));
+    // (counted up as a default is made: the apps read again, the mark on the new one)
+    let again = remember_keyed(file.to_path_buf(), || mutable_state_of(0u32));
+    LaunchedEffect((file.to_path_buf(), again.get()), {
+        let (apps, file) = (apps.clone(), file.to_path_buf());
+        async move {
+            if ow::is_open_with_available(OpenWithFeature::AppsFor) {
+                apps.set(ow::apps_for(file).await.unwrap_or_default());
+            }
+        }
+    });
+    let apps = apps.get();
+    let other = ow::is_open_with_available(OpenWithFeature::ChooseApp);
+    if apps.is_empty() && !other {
+        return None;
+    }
+    let told = |ops: Ops, file: PathBuf, done: Result<(), OpenWithError>| {
+        if let Err(error) = done
+            && error != OpenWithError::Cancelled
+        {
+            ops.tell(format!("{}: {error}", file.display()));
+        }
+    };
+    let mut children: Vec<Action> = apps
+        .iter()
+        .map(|app| {
+            let label = if app.is_default { format!("{}  ✓", app.name) } else { app.name.clone() };
+            let (scope, ops, file, id) = (act.scope.clone(), act.ops.clone(), file.to_path_buf(), app.id.clone());
+            Action::item(label, crate::icons::external(), Rc::new(move || {
+                let (ops, file, id) = (ops.clone(), file.clone(), id.clone());
+                scope.launch(async move { told(ops, file.clone(), ow::open_with(id, [file]).await) });
+            }))
+        })
+        .collect();
+    if other {
+        let (scope, ops, file) = (act.scope.clone(), act.ops.clone(), file.to_path_buf());
+        let mut item = Action::item(string_resource(Res::string::open_with_other()), crate::icons::external(), Rc::new(move || {
+            let (ops, file) = (ops.clone(), file.clone());
+            scope.launch(async move { told(ops, file.clone(), ow::choose_app_for(file).await) });
+        }));
+        item.apart = !children.is_empty();
+        children.push(item);
+    }
+    let others: Vec<_> = apps.iter().filter(|a| !a.is_default).cloned().collect();
+    if ow::is_open_with_available(OpenWithFeature::SetDefault) && !others.is_empty() {
+        let mime = ow::mime_type_of(file);
+        let made: Vec<Action> = others
+            .into_iter()
+            .map(|app| {
+                let (scope, ops, file, mime, id) = (act.scope.clone(), act.ops.clone(), file.to_path_buf(), mime.clone(), app.id.clone());
+                let again = again.clone();
+                Action::item(app.name.clone(), crate::icons::external(), Rc::new(move || {
+                    let (ops, file, mime, id, again) = (ops.clone(), file.clone(), mime.clone(), id.clone(), again.clone());
+                    scope.launch(async move {
+                        let done = ow::set_default_app(id, mime).await;
+                        again.set(again.get() + 1);
+                        told(ops, file, done);
+                    });
+                }))
+            })
+            .collect();
+        children.push(Action::menu(string_resource(Res::string::open_with_default()), crate::icons::star(), made).apart());
+    }
+    Some(Action::menu(string_resource(Res::string::open_with()), crate::icons::external(), children))
+}
+
+/// Compress: the entries the menu is for into a zip, a tar.gz, a tar.xz or a tar.zst beside them, its name asked first.
 #[kompozable]
 fn compress_menu(act: &Act) -> Action {
     let as_kind = |label: String, kind: raf_ops::Kind| {
@@ -2481,6 +2639,8 @@ fn compress_menu(act: &Act) -> Action {
         vec![
             as_kind(string_resource(Res::string::compress_zip()), raf_ops::Kind::Zip),
             as_kind(string_resource(Res::string::compress_tar_gz()), raf_ops::Kind::TarGz),
+            as_kind(string_resource(Res::string::compress_tar_xz()), raf_ops::Kind::TarXz),
+            as_kind(string_resource(Res::string::compress_tar_zst()), raf_ops::Kind::TarZst),
         ],
     )
 }
@@ -3469,6 +3629,7 @@ fn AskingDialog(act: Act) {
     let (title, text, confirm) = match &asked {
         Asking::Name(naming) => return asks::NameDialog(act.clone(), naming.clone()),
         Asking::Properties(paths) => return asks::PropertiesDialog(act.clone(), paths.clone()),
+        Asking::Unlock(volume, new_tab) => return asks::UnlockDialog(act.clone(), volume.clone(), *new_tab),
         Asking::Trash(paths) => (
             string_resource(Res::string::trash_ask_title()),
             string_resource_formatted(Res::string::trash_ask_text(), &[&what(paths)]),
@@ -3500,7 +3661,7 @@ fn AskingDialog(act: Act) {
                             act.put_in_trash(paths);
                         }
                         Asking::Delete(paths) => act.delete(paths),
-                        Asking::Name(_) | Asking::Properties(_) => {}
+                        Asking::Name(_) | Asking::Properties(_) | Asking::Unlock(..) => {}
                     }
                 }, content = move || Text(confirm.clone()));
             }

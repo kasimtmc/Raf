@@ -1,5 +1,6 @@
 use super::*;
-use raf_ops::{Conflict, Decision};
+use kompoz_archive::EntryKind;
+use std::fs;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -38,12 +39,19 @@ impl Drop for Scratch {
     }
 }
 
-/// An observer that stops once `stop_after` progresses were told (never: none).
-#[derive(Default)]
+/// An observer that stops once `stop_after` progresses were told (never: none), answering names taken `answer`.
 struct Watch {
     told: Cell<u32>,
     stop_after: Option<u32>,
     last: std::cell::RefCell<Progress>,
+    answer: Answer,
+    asked: Cell<u32>,
+}
+
+impl Default for Watch {
+    fn default() -> Watch {
+        Watch { told: Cell::new(0), stop_after: None, last: Default::default(), answer: Answer::KeepBoth, asked: Cell::new(0) }
+    }
 }
 
 impl Observer for Watch {
@@ -52,7 +60,8 @@ impl Observer for Watch {
         *self.last.borrow_mut() = progress.clone();
     }
     fn conflict(&self, _: &Conflict) -> Decision {
-        unreachable!("an archive asks nothing of names taken")
+        self.asked.set(self.asked.get() + 1);
+        Decision { answer: self.answer, for_all: false }
     }
     fn cancelled(&self) -> bool {
         self.stop_after.is_some_and(|n| self.told.get() >= n)
@@ -68,31 +77,17 @@ fn sample(s: &Scratch) -> Vec<PathBuf> {
     vec![s.0.join("docs"), c]
 }
 
-fn zip_contents(path: &Path) -> BTreeMap<String, String> {
-    let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
-    let mut found = BTreeMap::new();
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).unwrap();
-        let mut text = String::new();
-        entry.read_to_string(&mut text).unwrap();
-        found.insert(entry.name().unwrap().to_string(), text);
-    }
-    found
-}
-
-fn tar_contents(path: &Path) -> BTreeMap<String, String> {
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(File::open(path).unwrap()));
-    let mut found = BTreeMap::new();
-    for entry in tar.entries().unwrap() {
-        let mut entry = entry.unwrap();
-        let name = entry.path().unwrap().to_string_lossy().into_owned();
-        let mut text = String::new();
-        entry.read_to_string(&mut text).unwrap();
-        // (a folder's name kept with its slash, as the zip's)
-        let name = if entry.header().entry_type().is_dir() && !name.ends_with('/') { format!("{name}/") } else { name };
-        found.insert(name, text);
-    }
-    found
+/// What an archive holds, read back by KompozR: each entry's name (a folder's with a slash) and a file's text.
+fn contents(path: &Path) -> BTreeMap<String, String> {
+    let archive = Archive::open(path).unwrap();
+    archive
+        .entries()
+        .iter()
+        .map(|e| match e.kind {
+            EntryKind::Directory => (format!("{}/", e.path), String::new()),
+            _ => (e.path.clone(), String::from_utf8(archive.read_file(&e.path).unwrap_or_default()).unwrap()),
+        })
+        .collect()
 }
 
 fn expected() -> BTreeMap<String, String> {
@@ -110,18 +105,20 @@ fn folders_and_files_go_into_a_zip_with_their_names_and_contents() {
     let watch = Watch::default();
     let report = compress(&Job { kind: Kind::Zip, sources, target: target.clone() }, &watch).unwrap();
     assert_eq!(report.placed, vec![target.clone()]);
-    assert_eq!(zip_contents(&target), expected());
+    assert_eq!(contents(&target), expected());
     let last = watch.last.borrow().clone();
     assert_eq!((last.items_done, last.items_total, last.bytes_done, last.bytes_total), (6, 6, 20, 20));
 }
 
 #[test]
-fn folders_and_files_go_into_a_tar_gz_with_their_names_and_contents() {
-    let s = Scratch::new();
-    let sources = sample(&s);
-    let target = s.0.join("docs.tar.gz");
-    compress(&Job { kind: Kind::TarGz, sources, target: target.clone() }, &Watch::default()).unwrap();
-    assert_eq!(tar_contents(&target), expected());
+fn folders_and_files_go_into_each_tar_with_their_names_and_contents() {
+    for (kind, name) in [(Kind::TarGz, "docs.tar.gz"), (Kind::TarXz, "docs.tar.xz"), (Kind::TarZst, "docs.tar.zst")] {
+        let s = Scratch::new();
+        let sources = sample(&s);
+        let target = s.0.join(name);
+        compress(&Job { kind, sources, target: target.clone() }, &Watch::default()).unwrap();
+        assert_eq!(contents(&target), expected(), "{name}");
+    }
 }
 
 #[cfg(unix)]
@@ -132,10 +129,8 @@ fn a_link_goes_in_as_a_link() {
     std::os::unix::fs::symlink("a.txt", s.0.join("dir/to-a")).unwrap();
     let target = s.0.join("dir.tar.gz");
     compress(&Job { kind: Kind::TarGz, sources: vec![s.0.join("dir")], target: target.clone() }, &Watch::default()).unwrap();
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(File::open(&target).unwrap()));
-    let link = tar.entries().unwrap().map(|e| e.unwrap()).find(|e| e.path().unwrap().ends_with("to-a")).unwrap();
-    assert!(link.header().entry_type().is_symlink());
-    assert_eq!(link.link_name().unwrap().unwrap(), Path::new("a.txt"));
+    let archive = Archive::open(&target).unwrap();
+    assert_eq!(archive.entry("dir/to-a").unwrap().kind, EntryKind::Symlink("a.txt".into()));
 }
 
 #[test]
@@ -160,8 +155,62 @@ fn a_name_taken_is_kept_and_the_archive_takes_a_free_one() {
 }
 
 #[test]
-fn days_are_dates() {
-    assert_eq!(civil(0), (1970, 1, 1));
-    assert_eq!(civil(11_016), (2000, 2, 29));
-    assert_eq!(civil(20_817), (2026, 12, 30));
+fn an_archive_of_many_entries_unpacks_into_a_folder_named_after_it() {
+    let s = Scratch::new();
+    let sources = sample(&s);
+    let archive = s.0.join("both.tar.gz");
+    compress(&Job { kind: Kind::TarGz, sources, target: archive.clone() }, &Watch::default()).unwrap();
+    let into = s.0.join("out");
+    fs::create_dir_all(into.join("both")).unwrap();
+    let report = extract(&Job { kind: Kind::Extract, sources: vec![archive], target: into.clone() }, &Watch::default()).unwrap();
+    // ("both" taken: a free name)
+    assert_eq!(report.placed, vec![into.join("both (2)")]);
+    assert_eq!(fs::read_to_string(into.join("both (2)/docs/inner/b.txt")).unwrap(), "second one");
+    assert_eq!(fs::read_to_string(into.join("both (2)/c.txt")).unwrap(), "third");
+    assert!(into.join("both (2)/docs/empty").is_dir());
+}
+
+#[test]
+fn an_archive_of_one_folder_unpacks_as_that_folder_a_name_taken_asked() {
+    let s = Scratch::new();
+    s.file("docs/a.txt", "first");
+    let archive = s.0.join("docs.zip");
+    compress(&Job { kind: Kind::Zip, sources: vec![s.0.join("docs")], target: archive.clone() }, &Watch::default()).unwrap();
+    let into = s.0.join("out");
+    let job = Job { kind: Kind::Extract, sources: vec![archive], target: into.clone() };
+    let report = extract(&job, &Watch::default()).unwrap();
+    assert_eq!(report.placed, vec![into.join("docs")]);
+    assert_eq!(fs::read_to_string(into.join("docs/a.txt")).unwrap(), "first");
+    let watch = Watch::default();
+    let report = extract(&job, &watch).unwrap();
+    assert_eq!((watch.asked.get(), report.placed), (1, vec![into.join("docs (2)")]));
+}
+
+#[test]
+fn what_is_not_an_archive_is_asked_about_and_skipped() {
+    let s = Scratch::new();
+    let fake = s.file("fake.zip", "not a zip");
+    let into = s.0.join("out");
+    let skip = Skipper;
+    let report = extract(&Job { kind: Kind::Extract, sources: vec![fake], target: into }, &skip).unwrap();
+    assert_eq!((report.placed.len(), report.skipped), (0, 1));
+}
+
+struct Skipper;
+
+impl Observer for Skipper {
+    fn conflict(&self, _: &Conflict) -> Decision {
+        Decision { answer: Answer::Skip, for_all: true }
+    }
+    fn error(&self, _: &Path, _: &io::Error) -> ErrorAnswer {
+        ErrorAnswer::Skip
+    }
+}
+
+#[test]
+fn names_lose_their_archive_extension() {
+    assert_eq!(stem_of(Path::new("/a/photos.TAR.GZ")), "photos");
+    assert_eq!(stem_of(Path::new("/a/v1.2.zip")), "v1.2");
+    assert_eq!(stem_of(Path::new("/a/x.tgz")), "x");
+    assert!(is_archive(Path::new("a.tar.zst")) && !is_archive(Path::new("a.txt")));
 }

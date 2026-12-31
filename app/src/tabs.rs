@@ -326,6 +326,11 @@ impl Tabs {
         self.list.iter_mut().filter(|t| t.path() == folder).for_each(Tab::refresh);
     }
 
+    /// The tabs showing `folder` or a folder in it shown `to` instead (a drive's, as it is unmounted).
+    pub fn leave(&mut self, folder: &Path, to: &Path) {
+        self.list.iter_mut().filter(|t| t.path().starts_with(folder)).for_each(|t| t.go(to.to_path_buf()));
+    }
+
     /// Reads every tab's folder again (after the app was given access to the files, say).
     pub fn reload(&mut self) {
         self.list.iter_mut().for_each(Tab::reload);
@@ -417,6 +422,17 @@ mod tests {
     }
 
     #[test]
+    fn a_drive_unmounted_takes_the_tabs_in_it_home() {
+        let mut tabs = Tabs::new(p("/media/usb/photos"));
+        tabs.open(p("/home/me/docs"));
+        tabs.open(p("/media/usb"));
+        tabs.open(p("/media/usb2"));
+        tabs.leave(Path::new("/media/usb"), Path::new("/home/me"));
+        let paths: Vec<_> = tabs.list.iter().map(|t| t.path().to_path_buf()).collect();
+        assert_eq!(paths, [p("/home/me"), p("/home/me/docs"), p("/home/me"), p("/media/usb2")]);
+    }
+
+    #[test]
     fn back_and_forward_as_a_browser() {
         let mut tab = Tab::new(p("/"));
         tab.go(p("/usr"));
@@ -449,7 +465,7 @@ mod tests {
     }
 
     fn top(path: &str, label: &str, kind: TopKind) -> Top {
-        Top { path: p(path), label: label.into(), kind, space: None }
+        Top { path: p(path), label: label.into(), kind, space: None, volume: None }
     }
 
     #[test]

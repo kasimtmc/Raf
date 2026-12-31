@@ -5,7 +5,7 @@ use crate::places::{Top, TopKind};
 use crate::Res;
 use kompoz::prelude::*;
 use kompoz::filekit::{PlatformFile, remember_directory_picker_launcher};
-use kompoz::storage_volumes::{StorageVolume, StorageVolumeKind};
+use kompoz::storage_volumes::{StorageVolume, StorageVolumeAction, StorageVolumeKind};
 use raf_vfs::Sort;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -17,12 +17,8 @@ use std::rc::Rc;
 /// system's own name for it is long: "Internal shared storage").
 fn tops_of(volumes: &[StorageVolume], home_label: String, internal_label: String) -> Vec<Top> {
     let home = (!cfg!(target_os = "android")).then(std::env::home_dir).flatten();
-    let mut tops: Vec<Top> = home.iter().map(|h| Top { path: h.clone(), label: home_label.clone(), kind: TopKind::Home, space: None }).collect();
-    for v in volumes.iter().filter(|v| v.is_mounted()) {
-        let Some(dir) = v.directory.as_ref().map(PathBuf::from) else { continue };
-        if home.as_ref() == Some(&dir) {
-            continue;
-        }
+    let mut tops: Vec<Top> = home.iter().map(|h| Top { path: h.clone(), label: home_label.clone(), kind: TopKind::Home, space: None, volume: None }).collect();
+    for v in volumes {
         let kind = match v.kind {
             StorageVolumeKind::Internal => TopKind::Internal,
             StorageVolumeKind::SdCard => TopKind::SdCard,
@@ -31,9 +27,21 @@ fn tops_of(volumes: &[StorageVolume], home_label: String, internal_label: String
             StorageVolumeKind::Optical => TopKind::Optical,
             StorageVolumeKind::Other => TopKind::Other,
         };
+        // (one not mounted, or locked: there where it can be mounted or unlocked, its folder given as that is done)
+        if !v.is_mounted() {
+            if v.can(StorageVolumeAction::Mount) || v.can(StorageVolumeAction::Unlock) {
+                let path = PathBuf::from(format!("{}{}", crate::places::UNMOUNTED, v.id));
+                tops.push(Top { path, label: v.description.clone(), kind, space: None, volume: Some(v.clone()) });
+            }
+            continue;
+        }
+        let Some(dir) = v.directory.as_ref().map(PathBuf::from) else { continue };
+        if home.as_ref() == Some(&dir) {
+            continue;
+        }
         let space = (v.total_bytes > 0).then(|| (v.free_bytes.max(0) as u64, v.total_bytes as u64));
         let label = if cfg!(target_os = "android") && kind == TopKind::Internal { internal_label.clone() } else { v.description.clone() };
-        tops.push(Top { path: dir, label, kind, space });
+        tops.push(Top { path: dir, label, kind, space, volume: Some(v.clone()) });
     }
     if tops.is_empty() {
         let shared = cfg!(target_os = "android").then(|| std::env::var_os("EXTERNAL_STORAGE")).flatten().map(PathBuf::from);
@@ -101,6 +109,7 @@ pub fn Panes(prefs: MutableState<crate::settings::Prefs>) {
         label: d.name.clone(),
         kind: if d.is_phone() { TopKind::Phone } else { TopKind::Computer },
         space: None,
+        volume: None,
     }));
     let mark: Rc<dyn Fn(PathBuf, bool)> = {
         let bookmarks = bookmarks.clone();
@@ -419,7 +428,7 @@ impl Marks {
 /// A bookmarked folder as a top of the tree, under its own name (the whole path for a root).
 fn bookmark_top(path: &Path) -> Top {
     let label = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-    Top { path: path.to_path_buf(), label, kind: TopKind::Bookmark, space: None }
+    Top { path: path.to_path_buf(), label, kind: TopKind::Bookmark, space: None, volume: None }
 }
 
 /// The phone's shared storage where the volumes put it (`/storage/emulated/0`); without them `$EXTERNAL_STORAGE`,
@@ -434,7 +443,7 @@ fn shared_storage(volumes: &[StorageVolume]) -> PathBuf {
 
 /// A picked folder as a top of the tree, under the name the system gives it.
 fn picked_top(path: &Path) -> Top {
-    Top { path: path.to_path_buf(), label: crate::content::name(path), kind: TopKind::Picked, space: None }
+    Top { path: path.to_path_buf(), label: crate::content::name(path), kind: TopKind::Picked, space: None, volume: None }
 }
 
 /// A folder row's menu, opened by a long press or a right click: add the folder to the bookmarks, or remove it.

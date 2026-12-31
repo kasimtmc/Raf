@@ -1,6 +1,7 @@
 //! The places Raf goes to (the home folder, bookmarks, picked folders, the storage volumes) and how a folder's
 //! entries are read and shown. Kept apart from the UI so it is tested without a screen.
 
+use kompoz::storage_volumes::StorageVolume;
 use raf_vfs::{Entry, Sort, entry_of, list_dir, sort_entries, visible};
 use std::path::{Path, PathBuf};
 
@@ -39,6 +40,16 @@ pub struct Top {
     pub kind: TopKind,
     /// Free and total bytes, where known.
     pub space: Option<(u64, u64)>,
+    /// The storage volume it is, for what can be done to it (mounted, unmounted, ejected, unlocked).
+    pub volume: Option<StorageVolume>,
+}
+
+/// The start of the path of a volume that isn't mounted (it has no folder yet): its id after it.
+pub const UNMOUNTED: &str = "raf-volume:";
+
+/// The volume an unmounted volume's path names, by its id.
+pub fn unmounted_id(path: &Path) -> Option<&str> {
+    path.to_str()?.strip_prefix(UNMOUNTED)
 }
 
 /// A folder's entries, as they are now: a path's, one in a folder picked in the system's picker through its access,
@@ -66,7 +77,7 @@ pub fn shown(entries: &[Entry], show_hidden: bool, sort: Sort) -> Vec<Entry> {
 /// A top for a plain folder, under its own name (a test's, a folder given on the command line).
 pub fn folder_top(path: PathBuf, kind: TopKind) -> Top {
     let label = entry_of(&path).name;
-    Top { path, label, kind, space: None }
+    Top { path, label, kind, space: None, volume: None }
 }
 
 #[cfg(test)]
