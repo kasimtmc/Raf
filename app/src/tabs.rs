@@ -196,6 +196,19 @@ impl Tab {
         }
     }
 
+    /// Reads its folder again as something changed in it (a search goes on: not looked for again); what went from it
+    /// is no longer selected.
+    pub fn refresh(&mut self) {
+        self.entries = read(self.path());
+        if self.entries.is_ok() && self.search.is_none() {
+            let shown: Vec<PathBuf> = self.shown().iter().map(|e| e.path.clone()).collect();
+            self.selection.retain(|s| shown.contains(s));
+            if self.anchor.as_ref().is_some_and(|a| !self.selection.contains(a)) {
+                self.anchor = None;
+            }
+        }
+    }
+
     /// The entries shown: a search's, while there is one, else the folder's.
     pub fn shown(&self) -> &[Entry] {
         match &self.search {
@@ -297,6 +310,22 @@ impl Tabs {
         }
     }
 
+    /// The folders of the disk the tabs show, each once (not a list's page, nor a device's): those watched.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for path in self.list.iter().map(|t| t.path()) {
+            if !is_page(path) && !crate::konrul::is_remote(path) && !folders.iter().any(|f| f == path) {
+                folders.push(path.to_path_buf());
+            }
+        }
+        folders
+    }
+
+    /// The tabs showing `folder` read again, as something changed in it.
+    pub fn refresh(&mut self, folder: &Path) {
+        self.list.iter_mut().filter(|t| t.path() == folder).for_each(Tab::refresh);
+    }
+
     /// Reads every tab's folder again (after the app was given access to the files, say).
     pub fn reload(&mut self) {
         self.list.iter_mut().for_each(Tab::reload);
@@ -357,6 +386,34 @@ mod tests {
 
     fn p(s: &str) -> PathBuf {
         PathBuf::from(s)
+    }
+
+    #[test]
+    fn the_folders_watched_are_the_tabs_own_once_and_a_change_reads_theirs() {
+        let dir = std::env::temp_dir().join(format!("raf-watched-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        let mut tabs = Tabs::new(dir.clone());
+        tabs.open(dir.join("a"));
+        tabs.open(dir.clone());
+        tabs.open(crate::konrul::device_path("phone"));
+        assert_eq!(tabs.folders(), [dir.clone(), dir.join("a")]);
+        tabs.list[0].selection = vec![dir.join("a")];
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        tabs.refresh(&dir);
+        let names = |t: &Tab| {
+            let mut names: Vec<_> = t.shown().iter().map(|e| e.name.clone()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&tabs.list[0]), ["a", "b.txt"]);
+        assert_eq!(names(&tabs.list[2]), ["a", "b.txt"]);
+        assert_eq!(tabs.list[0].selection, [dir.join("a")]);
+        assert!(names(&tabs.list[1]).is_empty());
+        std::fs::remove_dir(dir.join("a")).unwrap();
+        tabs.refresh(&dir);
+        assert!(tabs.list[0].selection.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

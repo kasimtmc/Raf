@@ -81,6 +81,42 @@ struct Act {
     looks: Looks,
 }
 
+/// The folders the tabs show watched (KompozR's folder watching): what another app (or Raf elsewhere) creates, removes,
+/// renames or changes in one shows at once, in the tabs showing it; a folder renamed there takes its look and its
+/// bookmark along, as one renamed here does.
+#[kompozable]
+fn WatchFolders(act: Act) {
+    act.version.get();
+    let folders = act.tabs.borrow().folders();
+    // (the latest act: the looks and bookmarks as they are when a rename is told)
+    let current = remember_updated_state!(act.clone());
+    DisposableEffect(folders.clone(), move || {
+        let watchers: Vec<FolderWatcher> = folders
+            .iter()
+            .filter_map(|folder| {
+                let (current, at) = (current.clone(), folder.clone());
+                let options = FolderWatchOptions { recursive: false, debounce_ms: 200 };
+                FolderWatcher::start(folder, options, move |events| {
+                    let act = current.get();
+                    for event in &events {
+                        if let FolderEvent::Renamed { from, to } = event {
+                            act.looks.moved(from, to);
+                            if act.marks.has(from) {
+                                (act.marks.set)(from.clone(), false);
+                                (act.marks.set)(to.clone(), true);
+                            }
+                        }
+                    }
+                    act.run(&|t: &mut Tabs| t.refresh(&at));
+                })
+                .ok()
+            })
+            .collect();
+        let watchers = Rc::new(RefCell::new(watchers));
+        on_dispose(move || watchers.borrow_mut().clear())
+    });
+}
+
 /// The device folders the tabs asked for since the last pass, read off the UI thread, the tabs read again as each
 /// one comes.
 #[kompozable]
@@ -585,6 +621,7 @@ pub fn Desktop(
     };
     FollowSearch(act.clone());
     FollowDevices(act.clone());
+    WatchFolders(act.clone());
     OpsDialogs(ops.clone());
     AskingDialog(act.clone());
     // (Ctrl+F anywhere in the window: to the search box)

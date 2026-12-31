@@ -965,6 +965,7 @@ dependencies = [
  "kompoz-datastore",
  "kompoz-file-icons",
  "kompoz-filekit",
+ "kompoz-folder-watch",
  "kompoz-foundation",
  "kompoz-gpu",
  "kompoz-graphics",
@@ -1131,6 +1132,20 @@ dependencies = [
  "kompoz-web",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
+ "windows",
+]
+
+[[package]]
+name = "kompoz-folder-watch"
+version = "0.6.0"
+source = "git+https://github.com/kasimtmc/KompozR?tag=v0.6.0#5d77558e5357abbd18ae962ee9f8c70978e60329"
+dependencies = [
+ "dispatch2",
+ "kompoz-coroutines",
+ "kompoz-platform-sys",
+ "kompoz-runtime",
+ "libc",
  "objc2-foundation",
  "windows",
 ]
